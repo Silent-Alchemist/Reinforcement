@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.commands;
+package com.isilently.reinforcement.commands;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,8 +8,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
-import codes.zucker.reinforcement.util.LangYaml;
-import codes.zucker.reinforcement.util.Utils;
+import com.isilently.reinforcement.utils.LangYaml;
+import com.isilently.reinforcement.utils.Utils;
 
 @CommandInfo(command = "rv", description = "Toggles viewing of reinforced blocks", permission = "Reinforced.rv")
 public class RvCommand implements PluginCommand {

@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement;
+package com.isilently.reinforcement;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,11 +11,14 @@ public class ReinforceMaterial {
     private Material material;
     private int breaksPerReinforce;
     private int maxAllowedBreaks;
+    private int maturationTimeMinutes;
 
-    public ReinforceMaterial(Material material, int breaksPerReinforce, int maxAllowedBreaks) {
+    public ReinforceMaterial(Material material, int breaksPerReinforce, int maxAllowedBreaks,
+            int maturationTimeMinutes) {
         this.material = material;
         this.breaksPerReinforce = breaksPerReinforce;
         this.maxAllowedBreaks = maxAllowedBreaks;
+        this.maturationTimeMinutes = maturationTimeMinutes;
     }
 
     public Material getMaterial() {
@@ -30,8 +33,12 @@ public class ReinforceMaterial {
         return maxAllowedBreaks;
     }
 
+    public int getMaturationTimeMinutes() {
+        return maturationTimeMinutes;
+    }
+
     public static ReinforceMaterial getFromMaterial(Material material) {
-        for(ReinforceMaterial reinforceMaterial : entries) {
+        for (ReinforceMaterial reinforceMaterial : entries) {
             if (reinforceMaterial.material.name().equals(material.name()))
                 return reinforceMaterial;
         }

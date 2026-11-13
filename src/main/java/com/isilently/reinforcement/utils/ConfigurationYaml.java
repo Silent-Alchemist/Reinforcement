@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.util;
+package com.isilently.reinforcement.utils;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -11,7 +11,7 @@ import java.util.Map;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import codes.zucker.reinforcement.ReinforcementPlugin;
+import com.isilently.reinforcement.ReinforcementPlugin;
 
 public class ConfigurationYaml {
 

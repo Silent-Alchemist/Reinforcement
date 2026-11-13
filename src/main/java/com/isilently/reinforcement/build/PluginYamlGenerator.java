@@ -1,13 +1,16 @@
-package codes.zucker.reinforcement.build;
+package com.isilently.reinforcement.build;
 
-import codes.zucker.reinforcement.commands.CommandInfo;
-import codes.zucker.reinforcement.commands.PluginCommand;
-import org.reflections.Reflections;
-
-import java.io.*;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Set;
+
+import org.reflections.Reflections;
+
+import com.isilently.reinforcement.commands.CommandInfo;
+import com.isilently.reinforcement.commands.PluginCommand;
 
 public class PluginYamlGenerator {
 
@@ -66,7 +69,7 @@ public class PluginYamlGenerator {
 
 
     private static String generateCommandsYaml() {
-        Reflections reflections = new Reflections("codes.zucker.reinforcement.commands");
+        Reflections reflections = new Reflections("com.isilently.reinforcement.commands");
         Set<Class<? extends PluginCommand>> types =
                 reflections.getSubTypesOf(PluginCommand.class);
 

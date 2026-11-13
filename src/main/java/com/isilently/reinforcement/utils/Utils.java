@@ -1,11 +1,10 @@
-package codes.zucker.reinforcement.util;
+package com.isilently.reinforcement.utils;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -13,6 +12,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.util.Vector;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 public class Utils {
 
@@ -68,21 +70,39 @@ public class Utils {
     }
 
     public static void removeFromHand(PlayerInventory inventory, Material item, int quantity) {
-        ItemStack itemInHand = inventory.getItemInMainHand();
-        if (itemInHand.getType().equals(item)) {
-            itemInHand.setAmount(itemInHand.getAmount() - quantity);
+        if (quantity <= 0) {
             return;
         }
-        for(ItemStack stack : inventory.getContents()) {
+
+        ItemStack itemInHand = inventory.getItemInMainHand();
+        if (itemInHand.getType() == item) {
+            int newAmount = itemInHand.getAmount() - quantity;
+            if (newAmount <= 0) {
+                inventory.setItemInMainHand(null);
+            } else {
+                itemInHand.setAmount(newAmount);
+            }
+            return;
+        }
+
+        ItemStack[] contents = inventory.getContents();
+        if (contents == null) {
+            return;
+        }
+
+        for (ItemStack stack : contents) {
             if (stack != null && stack.getType() == item) {
-                stack.setAmount(stack.getAmount() - quantity);
+                int newAmount = stack.getAmount() - quantity;
+                if (newAmount <= 0) {
+                    inventory.removeItem(stack);
+                } else {
+                    stack.setAmount(newAmount);
+                }
                 break;
             }
         }
     }
 
-    // checks against the given block and it's offset to see if there's a block in it's place
-    // helpful for optimizing ReinforcedBlock's armor stands, so we only display on sides that are visible
     public static boolean hasNeighbor(Block block, Vector offset) {
         Location location = block.getLocation().clone();
         location.add(offset);
@@ -98,8 +118,6 @@ public class Utils {
         return Math.max(min, Math.min(max, val));
     }
 
-    // gets the vector of the given block's closest face to the given location
-    // this is used in conjunction with HasNeighbor to return the closest VISIBLE side.
     public static Vector getClosestBlockFaceToLocationVisible(Location loc, Location src) {
         Location blockCenter = src.clone(); blockCenter.add(0.5f, 0.5f, 0.5f);
         Vector closestFace = faceOffsets[0];
@@ -120,15 +138,23 @@ public class Utils {
     }
 
     public static void sendMessage(Player p, String message) {
-        p.sendMessage(ChatColor.GREEN + LangYaml.getString("reinforcement_message_prefix") + " " + ChatColor.WHITE + ChatColor.translateAlternateColorCodes('&', message));
+        String prefixStr = LangYaml.getString("reinforcement_message_prefix");
+        if (prefixStr == null) prefixStr = "[Reinforcement]";
+        String combinedMessage = "&a" + prefixStr + " &f" + message;
+        Component finalComponent = LegacyComponentSerializer.legacyAmpersand().deserialize(combinedMessage);
+        
+        p.sendMessage(finalComponent);
     }
 
     public static String greenToRed(String content, int value, int max) {
-        ChatColor color = ChatColor.RED;
-        if (value > max * 0.75f)
-            color = ChatColor.GREEN;
-        else if (value > max * 0.4f)
-            color = ChatColor.YELLOW;
-        return (color + content);
+        String colorCode = "§c"; // Default to Red
+        
+        if (value > max * 0.75f) {
+            colorCode = "§a"; // Green
+        } else if (value > max * 0.4f) {
+            colorCode = "§e"; // Yellow
+        }
+        
+        return colorCode + content;
     }
 }

@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.util;
+package com.isilently.reinforcement.utils;
 
 import org.bukkit.Bukkit;
 

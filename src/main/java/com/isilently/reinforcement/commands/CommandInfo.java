@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.commands;
+package com.isilently.reinforcement.commands;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;

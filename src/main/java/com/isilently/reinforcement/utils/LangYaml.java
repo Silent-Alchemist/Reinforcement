@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.util;
+package com.isilently.reinforcement.utils;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -10,9 +10,9 @@ import java.util.Map;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import codes.zucker.reinforcement.ReinforcementPlugin;
+import com.isilently.reinforcement.ReinforcementPlugin;
 
-public class LangYaml { // ConfigurationLoader, DataLoader, and LangLoader all work the same.
+public class LangYaml {
 
     public static Map<String, String> Values = new HashMap<String, String>();
     static File dataFile;

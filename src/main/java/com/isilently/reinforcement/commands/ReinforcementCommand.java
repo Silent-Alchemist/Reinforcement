@@ -1,11 +1,11 @@
-package codes.zucker.reinforcement.commands;
+package com.isilently.reinforcement.commands;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import codes.zucker.reinforcement.ReinforcementPlugin;
+import com.isilently.reinforcement.ReinforcementPlugin;
 
 @CommandInfo(command = "reinforcement", description = "Reinforcement admin management", permission = "Reinforced.admin")
 public class ReinforcementCommand implements PluginCommand {

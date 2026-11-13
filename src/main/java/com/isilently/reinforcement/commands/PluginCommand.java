@@ -1,4 +1,4 @@
-package codes.zucker.reinforcement.commands;
+package com.isilently.reinforcement.commands;
 
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;

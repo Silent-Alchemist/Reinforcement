@@ -1,6 +1,8 @@
-package codes.zucker.reinforcement;
+package com.isilently.reinforcement;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
 import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -9,24 +11,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
-import java.io.File;
-import java.lang.reflect.Modifier;
-
 
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import codes.zucker.reinforcement.commands.CommandInfo;
-import codes.zucker.reinforcement.commands.PluginCommand;
-import codes.zucker.reinforcement.entity.Hologram;
-import codes.zucker.reinforcement.util.ConfigurationYaml;
-import codes.zucker.reinforcement.util.DataYaml;
-import codes.zucker.reinforcement.util.LangYaml;
+import com.isilently.reinforcement.commands.CommandInfo;
+import com.isilently.reinforcement.commands.PluginCommand;
+import com.isilently.reinforcement.entity.Hologram;
+import com.isilently.reinforcement.utils.ConfigurationYaml;
+import com.isilently.reinforcement.utils.DataYaml;
+import com.isilently.reinforcement.utils.LangYaml;
 
-public class ReinforcementPlugin extends JavaPlugin
-{
+public class ReinforcementPlugin extends JavaPlugin {
 
     private final Map<String, PluginCommand> commandHandlers = new HashMap<>();
 
@@ -35,36 +33,40 @@ public class ReinforcementPlugin extends JavaPlugin
         ConfigurationYaml.loadConfigurationFile();
 
         ConfigurationYaml.getList("reinforcement_blocks").forEach(i -> {
-            List<?> entry = ((ArrayList<?>)i);
-            Material material = Material.getMaterial((String)entry.get(0));
-            int breaks = (int)entry.get(1);
-            int max = (int)entry.get(2);
-            ReinforceMaterial reinforceMaterial = new ReinforceMaterial(material, breaks, max);
+            List<?> entry = ((ArrayList<?>) i);
+            Material material = Material.getMaterial((String) entry.get(0));
+            int breaks = (int) entry.get(1);
+            int max = (int) entry.get(2);
+            int maturationMinutes = entry.size() > 3 ? (int) entry.get(3) : 15;
+
+            ReinforceMaterial reinforceMaterial = new ReinforceMaterial(material, breaks, max, maturationMinutes);
             ReinforceMaterial.entries.add(reinforceMaterial);
         });
 
         LangYaml.loadLang();
         DataYaml.loadDataFile();
-        
+        com.isilently.reinforcement.utils.GroupYaml.loadGroups();
+
         getServer().getPluginManager().registerEvents(new Events(), this);
 
         autoRegisterCommands();
     }
-    
+
     @Override
     public void onDisable() {
         DataYaml.saveDataFile();
+        com.isilently.reinforcement.utils.GroupYaml.saveGroups();
         Hologram.getHolograms().forEach(Hologram::destroyHologram);
     }
 
     private void autoRegisterCommands() {
-        String basePackage = "codes.zucker.reinforcement.commands";
+        String basePackage = "com.isilently.reinforcement.commands";
         String basePath = basePackage.replace('.', '/') + "/";
-
         int registered = 0;
 
         CodeSource codeSource = getClass().getProtectionDomain().getCodeSource();
-        if (codeSource == null) return;
+        if (codeSource == null)
+            return;
 
         File jarFile;
         try {
@@ -80,8 +82,10 @@ public class ReinforcementPlugin extends JavaPlugin
                 JarEntry entry = entries.nextElement();
                 String name = entry.getName();
 
-                if (!name.startsWith(basePath) || !name.endsWith(".class")) continue;
-                if (name.contains("$")) continue;
+                if (!name.startsWith(basePath) || !name.endsWith(".class"))
+                    continue;
+                if (name.contains("$"))
+                    continue;
 
                 String className = name
                         .substring(0, name.length() - 6)
@@ -94,17 +98,21 @@ public class ReinforcementPlugin extends JavaPlugin
                     continue;
                 }
 
-                if (!PluginCommand.class.isAssignableFrom(clazz)) continue;
-                if (clazz.isInterface() || Modifier.isAbstract(clazz.getModifiers())) continue;
+                if (!PluginCommand.class.isAssignableFrom(clazz))
+                    continue;
+                if (clazz.isInterface() || Modifier.isAbstract(clazz.getModifiers()))
+                    continue;
 
                 @SuppressWarnings("unchecked")
                 Class<? extends PluginCommand> type = (Class<? extends PluginCommand>) clazz;
 
                 CommandInfo info = type.getAnnotation(CommandInfo.class);
-                if (info == null) continue;
+                if (info == null)
+                    continue;
 
                 String cmdName = info.command().trim().toLowerCase();
-                if (cmdName.isEmpty()) continue;
+                if (cmdName.isEmpty())
+                    continue;
 
                 try {
                     Constructor<? extends PluginCommand> ctor = type.getDeclaredConstructor();
@@ -118,9 +126,7 @@ public class ReinforcementPlugin extends JavaPlugin
                 }
             }
 
-        } catch (Exception ignored) {
-        }
-
+        } catch (Exception ignored) {}
         getLogger().info("Loaded " + registered + " command(s).");
     }
 
@@ -134,7 +140,6 @@ public class ReinforcementPlugin extends JavaPlugin
             return true;
         }
 
-        // Optional permission check using the annotation:
         CommandInfo info = handler.getClass().getAnnotation(CommandInfo.class);
         if (info != null && !info.permission().isEmpty()) {
             if (!sender.hasPermission(info.permission())) {
