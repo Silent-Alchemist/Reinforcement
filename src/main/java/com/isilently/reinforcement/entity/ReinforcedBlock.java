@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import com.isilently.reinforcement.ReinforceMaterial;
@@ -50,7 +51,9 @@ public class ReinforcedBlock {
         this.isDecaying = false;
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
 
-        displayNearest(src);
+        // FIX: The block constructor doesn't inherently have a Player viewing it yet.
+        // We just update the text and wait for a player to trigger /rv or /rvi to show it.
+        formatHologramName(); 
     }
 
     public static ReinforcedBlock create(Location src, int breaksLeft, ReinforceMaterial materialUsed, UUID owner) {
@@ -67,12 +70,24 @@ public class ReinforcedBlock {
     }
 
     public boolean canAccess(UUID playerUUID, String requiredRole) {
-        if (owner.equals(playerUUID)) return true;
-        Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
-        if (group != null) {
-            return group.hasRole(playerUUID, requiredRole);
+        int playerWeight = 0;
+        if (owner.equals(playerUUID)) {
+            playerWeight = 5;
+        } else {
+            com.isilently.reinforcement.entity.Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
+            if (group != null) playerWeight = group.getRoleWeight(playerUUID);
         }
-        return false;
+
+        int requiredWeight = switch (requiredRole.toUpperCase()) {
+            case "PRIMARY_OWNER" -> 5;
+            case "OWNER" -> 4;
+            case "ADMIN" -> 3;
+            case "MOD" -> 2;
+            case "MEMBER" -> 1;
+            default -> 0;
+        };
+
+        return playerWeight >= requiredWeight;
     }
 
     public boolean canAccess(UUID playerUUID) {
@@ -125,17 +140,22 @@ public class ReinforcedBlock {
         }
     }
 
-    public void damageBlock(Location source, int times) {
+    // FIX: Requires a Player (can be null for environmental damage)
+    public void damageBlock(Location source, Player viewer, int times) {
         checkDecay();
         processMaturation();
 
-        // Normal damage applies to the current HP. 
-        // If the block breaks completely before the timer finishes, it gets destroyed and the repair is lost.
-        // If it survives the attack, the maturation timer continues ticking in the background uninterrupted.
         setBreaksLeft(getBreaksLeft() - times);
-        
         if (destroyed) return;
-        displayNearest(source);
+        
+        // If a player caused the damage, pop up the hologram dynamically for them
+        if (viewer != null) {
+            displayNearest(source, viewer, true);
+        } else {
+            // Environmental damage: just update the text in the background silently
+            formatHologramName();
+        }
+        saveToDatabase();
     }
 
     public void destroyBlock(boolean tryDropItem) {
@@ -146,6 +166,7 @@ public class ReinforcedBlock {
         
         blockLocation = null;
         BlockList.values().remove(this);
+        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().removeBlock(blockLocation);
     }
 
     public void setBreaksLeft(int breaks) {
@@ -158,44 +179,109 @@ public class ReinforcedBlock {
 
     public void reinforceBlock(int amountToReinforce) {
         checkDecay();
+        int max = materialUsed.getMaxAllowedBreaks();
 
+        // Stacks the pending HP up to the absolute max, preventing infinite consumption
         if (hasRepairPenalty) {
-            // Penalty Math: HP doesn't stack. It just sets to the repair amount.
-            // E.g., 54 HP + 300 HP Repair = 300 Pending.
-            this.pendingHP = amountToReinforce;
-            this.breaksLeft = 0; // Temporarily weak until maturation
+            this.pendingHP = Math.min(this.pendingHP + amountToReinforce, max);
+            this.breaksLeft = 0; 
         } else {
-            // Normal repair math
-            this.pendingHP = amountToReinforce;
+            this.pendingHP = Math.min(this.pendingHP + amountToReinforce, max - this.breaksLeft);
         }
 
         blockLocation.getWorld().playSound(blockLocation, Sound.BLOCK_GLASS_PLACE, 0.8f, 2);
+        
+        // Resets the timer to the full duration, penalizing consecutive reinforcements
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
         formatHologramName();
+        saveToDatabase();
     }
 
-    final void formatHologramName() {
-        int displayHP = breaksLeft + pendingHP; // Show total expected HP
-        if (!isMatured()) {
-            hologram.setText("§e[Maturing] §r" + Utils.greenToRed(displayHP + "", displayHP, materialUsed.getMaxAllowedBreaks()));
-        } else if (isDecaying) {
-            hologram.setText("§4[Decaying] §r" + Utils.greenToRed(displayHP + "", displayHP, materialUsed.getMaxAllowedBreaks()));
+    public final void formatHologramName() {
+        int displayHP = breaksLeft + pendingHP; 
+        int max = materialUsed.getMaxAllowedBreaks();
+        
+        // 1. Owner / Group Name
+        // FIX: Add the @ symbol to personal groups on the hologram
+        String ownerDisplay = "";
+        if (groupName != null && !groupName.isEmpty()) {
+            ownerDisplay = "§b[" + groupName + "] ";
         } else {
-            hologram.setText(Utils.greenToRed(displayHP + "", displayHP, materialUsed.getMaxAllowedBreaks()));
+            String pName = org.bukkit.Bukkit.getOfflinePlayer(owner).getName();
+            ownerDisplay = "§b[@" + (pName != null ? pName : "Unknown") + "] ";
         }
+        
+        // 2. Maturation / Decay Status & Timer
+        String statusPrefix = "";
+        if (!isMatured()) {
+            long millisLeft = maturationReadyTime - System.currentTimeMillis();
+            long minsLeft = Math.max(1, millisLeft / 60000L);
+            statusPrefix = "§e[Maturing (+" + pendingHP + ")] [" + minsLeft + "m] ";
+        } else if (isDecaying) {
+            statusPrefix = "§4[Decaying] ";
+        }
+
+        // 3. HP String (CivMC format: "68% (34/50)")
+        String hpString = "";
+        if (breaksLeft > 0 || isMatured()) {
+            int percent = (displayHP * 100) / max;
+            hpString = Utils.greenToRed(percent + "% (" + displayHP + "/" + max + ")", displayHP, max);
+        }
+        
+        hologram.setText(ownerDisplay + statusPrefix + hpString);
     }
 
-    public final void displayNearest(Location src) {
-        displayNearest(src, true);
-    }
+    public final void displayNearest(Location src, Player viewer, boolean hide) {
+        // FIX: Force the block to update its math before spawning the hologram
+        checkDecay();
+        processMaturation();
 
-    public final void displayNearest(Location src, boolean hide) {
-        hologram.showHologram();
+        hologram.showHologram(viewer);
         formatHologramName();
         final Vector vec = Utils.getClosestBlockFaceToLocationVisible(src, getLocation());
         getHologram().setPositionRelative(vec);
         hologram.cancelHideDelayed();
-        if (hide) hologram.hideHologramDelayed();
+        if (hide) hologram.hideHologramDelayed(viewer); // Passes the player to the delayed hider
+    }
+
+    private void saveToDatabase() {
+        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().saveBlock(this);
+    }
+
+    public void drawTracer(Player target) {
+        Location start = this.blockLocation.clone().add(0.5, 0.5, 0.5);
+        Location end = target.getLocation().clone().add(0, 1, 0); // Aim for chest height
+        org.bukkit.util.Vector dir = end.toVector().subtract(start.toVector());
+        double dist = dir.length();
+        dir.normalize().multiply(0.5); // 0.5 block spacing for the beam
+        
+        for (double d = 0; d < dist; d += 0.5) {
+            start.add(dir);
+            // Spawns a cyan magic crit particle along the line strictly for the target player
+            target.spawnParticle(org.bukkit.Particle.ENCHANTED_HIT, start, 1, 0, 0, 0, 0);
+        }
+    }
+
+    public void drawOutline(Player viewer) {
+        boolean isAlly = this.canAccess(viewer.getUniqueId());
+        // Green for allies, Red for enemies
+        org.bukkit.Particle.DustOptions dust = new org.bukkit.Particle.DustOptions(
+                isAlly ? org.bukkit.Color.LIME : org.bukkit.Color.RED, 1.5f);
+        
+        // Draw the square at the player's current eye-level so they can actually see it
+        double y = viewer.getLocation().getY() + 1; 
+        double cx = this.blockLocation.getBlockX() + 0.5;
+        double cz = this.blockLocation.getBlockZ() + 0.5;
+        int r = 50; // The forcefield radius
+        
+        for (double x = cx - r; x <= cx + r; x += 2) {
+            viewer.spawnParticle(org.bukkit.Particle.DUST, x, y, cz - r, 1, dust);
+            viewer.spawnParticle(org.bukkit.Particle.DUST, x, y, cz + r, 1, dust);
+        }
+        for (double z = cz - r; z <= cz + r; z += 2) {
+            viewer.spawnParticle(org.bukkit.Particle.DUST, cx - r, y, z, 1, dust);
+            viewer.spawnParticle(org.bukkit.Particle.DUST, cx + r, y, z, 1, dust);
+        }
     }
 
     // --- GETTERS AND SETTERS ---

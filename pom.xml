@@ -58,29 +58,5 @@
         </includes>
       </resource>
     </resources>
-    <plugins>
-
-      <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>exec-maven-plugin</artifactId>
-        <version>3.1.0</version>
-        <executions>
-          <execution>
-            <id>generate-plugin-yml</id>
-            <phase>process-classes</phase>
-            <goals><goal>java</goal></goals>
-            <configuration>
-              <mainClass>com.isilently.reinforcement.build.PluginYamlGenerator</mainClass>
-              <classpathScope>runtime</classpathScope>
-              <arguments>
-                <argument>${project.basedir}/src/main/resources/plugin.yml</argument>
-                <argument>${project.build.outputDirectory}</argument>
-              </arguments>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-
-    </plugins>
   </build>
 </project>

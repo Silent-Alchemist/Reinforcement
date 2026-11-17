@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import org.bukkit.Color;
 import org.bukkit.GameMode;
@@ -27,7 +28,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.Damageable;
 
 import com.isilently.reinforcement.commands.ReCommand;
 import com.isilently.reinforcement.commands.RvCommand;
@@ -38,33 +38,72 @@ import com.isilently.reinforcement.utils.Utils;
 
 public class Events implements Listener {
 
-    static Set<ReinforcedBlock> visibleBlocks = new HashSet<>();
+    public static Set<ReinforcedBlock> visibleBlocks = new HashSet<>();
+
+    public static final java.util.Map<java.util.UUID, String> editingPlayerGroup = new java.util.HashMap<>();
+    public static final java.util.Map<java.util.UUID, java.util.UUID> editingPlayerTarget = new java.util.HashMap<>();
+
     public static final java.util.Map<java.util.UUID, String> pendingGroupAdd = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, String> pendingGroupRemove = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, String> pendingGroupLink = new java.util.HashMap<>();
+    public static final java.util.Map<java.util.UUID, String> pendingGroupSettings = new java.util.HashMap<>();
+
+    public static final java.util.Map<java.util.UUID, Long> forcefieldCooldown = new java.util.HashMap<>();
 
     @EventHandler
     public static void onClick(PlayerInteractEvent event) {
-        if (event.getAction() != Action.LEFT_CLICK_BLOCK)
-            return;
-
         Player player = event.getPlayer();
+        ReinforcedBlock reinforcedAtTarget = null;
+        
+        if (event.getClickedBlock() != null) {
+            reinforcedAtTarget = ReinforcedBlock.getAtLocation(event.getClickedBlock().getLocation());
+        }
 
-        ReinforcedBlock reinforcedAtTarget = ReinforcedBlock.getAtLocation(event.getClickedBlock().getLocation());
-
-        if (pendingGroupLink.containsKey(player.getUniqueId()) && reinforcedAtTarget != null) {
+        // --- Link Mode Check ---
+        if (pendingGroupLink.containsKey(player.getUniqueId()) && reinforcedAtTarget != null && event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            event.setCancelled(true);
             if (!reinforcedAtTarget.getOwner().equals(player.getUniqueId())) {
                 player.sendMessage("§cYou can only link blocks that you own.");
-            } else {
-                String targetGroup = pendingGroupLink.remove(player.getUniqueId());
-                reinforcedAtTarget.setGroupName(targetGroup);
-                player.sendMessage("§aSuccessfully linked block to group '" + targetGroup + "'.");
+                return;
+            } 
+            
+            // Use .get() so it doesn't turn off automatically
+            String targetGroup = pendingGroupLink.get(player.getUniqueId());
+            
+            // Prevent self-transfer loop
+            if (reinforcedAtTarget.getGroupName().equalsIgnoreCase(targetGroup)) {
+                player.sendMessage("§cThis block is already linked to '" + targetGroup + "'.");
+                return;
             }
-            event.setCancelled(true);
+            
+            reinforcedAtTarget.setGroupName(targetGroup);
+            reinforcedAtTarget.displayNearest(player.getLocation(), player, true);
+            
+            // Force save to prevent data loss
+            org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().saveBlock(reinforcedAtTarget);
+            player.sendMessage("§aSuccessfully linked block to group '" + targetGroup + "'.");
             return;
         }
 
-        if (!ReCommand.getToggledPlayers().contains(player)) {
+        // --- Stick Inspector (Replaces /ri) ---
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            if (player.getInventory().getItemInMainHand().getType() == Material.STICK && reinforcedAtTarget != null) {
+                sendReinforcementInfo(player, reinforcedAtTarget);
+                reinforcedAtTarget.displayNearest(player.getLocation(), player, true);
+                
+                // NEW: Draw the forcefield perimeter if inspecting a lodestone
+                if (reinforcedAtTarget.isLodestone()) {
+                    reinforcedAtTarget.drawOutline(player);
+                }
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        if (event.getAction() != Action.LEFT_CLICK_BLOCK) return;
+
+        // --- Reinforcement Mode Check ---
+        if (!ReCommand.getToggledPlayers().containsKey(player.getUniqueId())) {
             if (player.getGameMode() == GameMode.CREATIVE && reinforcedAtTarget != null)
                 reinforcedAtTarget.destroyBlock(false);
             return;
@@ -73,28 +112,54 @@ public class Events implements Listener {
         PlayerInventory inventory = player.getInventory();
         Material hand = inventory.getItemInMainHand().getType();
         Block block = event.getClickedBlock();
-
         ReinforceMaterial reinforceMaterial = canReinforceWithMaterial(hand);
 
-        if (reinforceMaterial == null)
+        if (reinforceMaterial == null) return;
+
+        // NEW: Forcefield interception against enemies trying to reinforce blocks
+        ReinforcedBlock lodestone = getProtectingLodestone(block.getLocation(), player.getUniqueId());
+        if (lodestone != null) {
+            event.setCancelled(true);
+            enforceForcefield(lodestone, player, true, "A forcefield prevents you from reinforcing here!");
             return;
+        }
+
+        // Fetch the active group from /re command (defaults to "" for personal)
+        String activeGroup = ReCommand.getToggledPlayers().get(player.getUniqueId());
+        if (activeGroup == null) activeGroup = "";
 
         if (reinforcedAtTarget != null) {
-            if (reinforcedAtTarget.getBreaksLeft() >= reinforceMaterial.getMaxAllowedBreaks()) {
-                event.setCancelled(true);
+            event.setCancelled(true); // Always cancel the block place if it's already reinforced!
+
+            // 1. Enforce Role Hierarchy for repairing (Must be at least MEMBER)
+            if (!reinforcedAtTarget.canAccess(player.getUniqueId(), "MEMBER")) {
+                player.sendMessage("§cYou do not have permission to repair this group's blocks.");
                 return;
             }
-            if (!reinforceMaterial.getMaterial().equals(reinforcedAtTarget.getMaterialUsed().getMaterial()))
+
+            // 2. Prevent wrong materials
+            if (!reinforceMaterial.getMaterial().equals(reinforcedAtTarget.getMaterialUsed().getMaterial())) {
+                String correctMat = reinforcedAtTarget.getMaterialUsed().getMaterial().toString().replace("_", " ");
+                player.sendMessage("§cIncorrect material! This is reinforced with §e" + correctMat + "§c.");
                 return;
+            }
+
+            // 3. Check max HP limit
+            int totalExpectedHP = reinforcedAtTarget.getBreaksLeft() + reinforcedAtTarget.getPendingHP();
+            if (totalExpectedHP >= reinforceMaterial.getMaxAllowedBreaks()) {
+                player.sendMessage("§cThis block is already fully reinforced (or maturing to max)!");
+                return;
+            }
+
+            // 4. Perform the repair and STOP the code from overwriting ownership
+            reinforcedAtTarget.reinforceBlock(reinforceMaterial.getBreaksPerReinforce());
+            Utils.removeFromHand(inventory, hand, 1);
+            return; 
         }
 
         String materialName = event.getClickedBlock().getType().toString();
-
-        if (!getReinforceable(materialName))
-            return;
-
-        if (block.getType().hasGravity() || materialName.contains("PISTON") || materialName.contains("SLIME")
-                || materialName.contains("HONEY")) {
+        if (!getReinforceable(materialName)) return;
+        if (block.getType().hasGravity() || materialName.contains("PISTON") || materialName.contains("SLIME") || materialName.contains("HONEY")) {
             player.sendMessage("§cThis block type cannot be reinforced.");
             return;
         }
@@ -102,21 +167,17 @@ public class Events implements Listener {
         Utils.removeFromHand(inventory, hand, 1);
 
         DustOptions particle = new DustOptions(Color.GRAY, 0.5f);
-        for (int j = 0; j < Utils.random.nextInt(10) + 30; j++) { // fancy particles
+        for (int j = 0; j < Utils.random.nextInt(10) + 30; j++) { 
             Location location = block.getLocation().clone();
-            location.add(Utils.random.nextDouble() * 2f - 0.5f, Utils.random.nextDouble() * 2f - 0.5f,
-                    Utils.random.nextDouble() * 2f - 0.5f);
+            location.add(Utils.random.nextDouble() * 2f - 0.5f, Utils.random.nextDouble() * 2f - 0.5f, Utils.random.nextDouble() * 2f - 0.5f);
             player.getWorld().spawnParticle(Particle.DUST, location, 5, particle);
         }
 
         boolean isNetheriteLodestone = block.getType() == Material.LODESTONE && reinforceMaterial.getMaterial() == Material.NETHERITE_INGOT;
-        
         if (isNetheriteLodestone) {
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
                 if (rb.isLodestone() && rb.getLocation().getWorld().equals(block.getWorld())) {
-                    // Check if within 100 blocks of another forcefield
-                    if (Math.abs(rb.getLocation().getBlockX() - block.getX()) <= 100 && 
-                        Math.abs(rb.getLocation().getBlockZ() - block.getZ()) <= 100) {
+                    if (Math.abs(rb.getLocation().getBlockX() - block.getX()) <= 100 && Math.abs(rb.getLocation().getBlockZ() - block.getZ()) <= 100) {
                         player.sendMessage("§cCannot reinforce: Too close to an existing Lodestone forcefield.");
                         event.setCancelled(true);
                         return;
@@ -125,17 +186,63 @@ public class Events implements Listener {
             }
         }
 
+        // FIX: Use .create() so the block actually saves to the map!
         ReinforcedBlock reinforced = reinforcedAtTarget != null ? reinforcedAtTarget
-                : new ReinforcedBlock(block.getLocation(), 0, reinforceMaterial, player.getUniqueId());
+                : ReinforcedBlock.create(block.getLocation(), 0, reinforceMaterial, player.getUniqueId());
         
-        if (isNetheriteLodestone) {
-            reinforced.setLodestone(true);
+        if (reinforced == null) return;
+
+        if (!activeGroup.isEmpty()) {
+            reinforced.setGroupName(activeGroup);
         }
+        if (isNetheriteLodestone) reinforced.setLodestone(true);
 
         reinforced.reinforceBlock(reinforceMaterial.getBreaksPerReinforce());
-        reinforced.displayNearest(player.getLocation());
-
+        reinforced.displayNearest(player.getLocation(), player, true);
         event.setCancelled(true);
+    }
+
+    private static void sendReinforcementInfo(Player player, ReinforcedBlock rb) {
+        rb.checkDecay();
+        rb.processMaturation();
+
+        player.sendMessage("§8[§bReinforcement Info§8]");
+        
+        // Group format: @PlayerName for personal
+        String groupDisplay = rb.getGroupName();
+        if (groupDisplay == null || groupDisplay.isEmpty()) {
+            String pName = org.bukkit.Bukkit.getOfflinePlayer(rb.getOwner()).getName();
+            groupDisplay = "@" + (pName != null ? pName : "Unknown");
+        }
+        player.sendMessage("§7Group: §f" + groupDisplay);
+        
+        // Tier format
+        String matName = rb.getMaterialUsed().getMaterial().toString().replace("_", " ");
+        player.sendMessage("§7Reinforcement Tier: §f" + matName);
+        
+        // State format
+        String state = "§aReinforced";
+        if (rb.isDecaying()) state = "§cDecaying (Vulnerable)";
+        else if (!rb.isMatured()) state = "§eMaturing";
+        player.sendMessage("§7State: " + state);
+        
+        // Health format: 8 / 10 (80%) (+5 pending)
+        int current = rb.getBreaksLeft();
+        int max = rb.getMaterialUsed().getMaxAllowedBreaks();
+        int pending = rb.getPendingHP();
+        int percent = max > 0 ? (current * 100) / max : 0;
+        
+        String hpString = "§f" + current + " / " + max + " §7(" + percent + "%)";
+        if (pending > 0) {
+            hpString += " §e(+" + pending + " pending)";
+        }
+        player.sendMessage("§7Health: " + hpString);
+        
+        if (!rb.isMatured()) {
+            long millisLeft = rb.getMaturationReadyTime() - System.currentTimeMillis();
+            long minsLeft = Math.max(1, millisLeft / 60000L);
+            player.sendMessage("§7Time until mature: §f~" + minsLeft + " minute(s)");
+        }
     }
     
     public static boolean getReinforceable(String materialName) {
@@ -172,30 +279,73 @@ public class Events implements Listener {
         return null;
     }
 
+    public static boolean isProtectedFoliage(Material mat) {
+        if (!mat.isBlock() || mat.isAir()) {
+            return false;
+        }
+        
+        // Use Bukkit's internal tags for perfect accuracy on flowers/crops
+        if (org.bukkit.Tag.FLOWERS.isTagged(mat) || org.bukkit.Tag.CROPS.isTagged(mat)) {
+            return true;
+        }
+
+        String name = mat.name();
+        return name.contains("GRASS") || name.contains("FERN") || name.contains("TALL") || 
+               name.contains("LEAVES") || name.contains("MUSHROOM") || name.contains("VINE") || 
+               name.contains("SAPLING") || name.contains("ROOTS") || name.contains("FUNGUS") || 
+               name.contains("SNOW") || name.contains("LILY") || name.contains("BAMBOO") || 
+               name.contains("BUSH") || name.contains("CANE") || name.contains("KELP") || 
+               name.contains("SPROUT") || name.contains("DRIPLEAF") || name.contains("MOSS") || 
+               name.contains("PETALS") || name.equals("NETHER_WART") || name.equals("CACTUS");
+    }
+
+    public static void enforceForcefield(ReinforcedBlock lodestone, Player player, boolean deductHP, String message) {
+        lodestone.drawTracer(player);
+        lodestone.drawOutline(player);
+        
+        if (deductHP) {
+            long now = System.currentTimeMillis();
+            long last = forcefieldCooldown.getOrDefault(player.getUniqueId(), 0L);
+            
+            // Rate Limit: 500ms cooldown (Max 2 HP deducted per second per player)
+            if (now - last > 500) {
+                // Pass null for the viewer so the lodestone doesn't pop up a hologram through walls 50 blocks away
+                lodestone.damageBlock(lodestone.getLocation(), null, 1); 
+                forcefieldCooldown.put(player.getUniqueId(), now);
+            }
+        }
+        
+        if (message != null && !message.isEmpty()) {
+            player.sendActionBar(net.kyori.adventure.text.Component.text(message, net.kyori.adventure.text.format.NamedTextColor.RED));
+        }
+    }
+
     @EventHandler
     public static void playerMove(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
+        
         Set<ReinforcedBlock> visibleBlocksClone = new HashSet<>(visibleBlocks);
         visibleBlocksClone.forEach(visibleBlock -> {
             if (visibleBlock.getLocation() != null && Utils.getPlayersNear(visibleBlock.getLocation(), 5).isEmpty()) {
-                visibleBlock.getHologram().hideHologramDelayed();
+                visibleBlock.getHologram().hideHologramDelayed(player); // Added player here
                 visibleBlocks.remove(visibleBlock);
             }
         });
 
-        Player player = event.getPlayer();
-        if (!RvCommand.getToggledPlayers().contains(player))
-            return;
+        // FIX: Check UUID, not the Player object
+        if (!RvCommand.getToggledPlayers().contains(player.getUniqueId())) return;
+
         Utils.getNearbyBlocks(player.getLocation(), 5).forEach(b -> {
-            ReinforcedBlock reinforced = ReinforcedBlock.getAtLocation(b.getLocation());
-            if (reinforced != null &&
-                    ((ConfigurationYaml.getBoolean("reinforcement_visibility_only_show_to_owner")
-                            && reinforced.getOwner().equals(player.getUniqueId()))
-                            || (!ConfigurationYaml.getBoolean("reinforcement_visibility_only_show_to_owner")))) {
-                reinforced.displayNearest(player.getLocation(), false);
-                visibleBlocks.add(reinforced);
+            org.bukkit.util.RayTraceResult sight = player.getWorld().rayTraceBlocks(player.getEyeLocation(), b.getLocation().toVector().subtract(player.getEyeLocation().toVector()), 6);
+            
+            if (sight != null && sight.getHitBlock() != null && sight.getHitBlock().equals(b)) {
+                ReinforcedBlock reinforced = ReinforcedBlock.getAtLocation(b.getLocation());
+                if (reinforced != null) {
+                    reinforced.displayNearest(player.getLocation(), player, false);
+                    visibleBlocks.add(reinforced);
+                }
             }
         });
-
     }
 
     @EventHandler
@@ -206,8 +356,10 @@ public class Events implements Listener {
         ReinforcedBlock lodestone = getProtectingLodestone(event.getBlock().getLocation(), player.getUniqueId());
         if (lodestone != null) {
             event.setCancelled(true);
-            lodestone.damageBlock(player.getEyeLocation(), 1);
-            player.sendActionBar(net.kyori.adventure.text.Component.text("A forcefield deflected your attack!", net.kyori.adventure.text.format.NamedTextColor.YELLOW));
+            // NEW: Use the upgraded foliage check
+            boolean isFoliage = isProtectedFoliage(event.getBlock().getType());
+            // If it IS foliage, deductHP is false!
+            enforceForcefield(lodestone, player, !isFoliage, "A forcefield deflected your attack!");
             return;
         }
 
@@ -215,6 +367,16 @@ public class Events implements Listener {
         if (block != null) {
             block.checkDecay();
             block.processMaturation();
+
+            // Maturation Refund Logic 
+            if (!block.isMatured() && block.getBreaksLeft() <= 0) {
+                int refundCount = (int) Math.ceil((double) block.getPendingHP() / block.getMaterialUsed().getBreaksPerReinforce());
+                if (refundCount > 0) {
+                    event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(block.getMaterialUsed().getMaterial(), refundCount));
+                }
+                block.destroyBlock(false); 
+                return; 
+            }
 
             // BYPASS Break (Owner/Admin dismantling their own base)
             if (ConfigurationYaml.getBoolean("reinforcement_owner_bypass") && block.canAccess(player.getUniqueId(), "BYPASS")) {
@@ -224,39 +386,42 @@ public class Events implements Listener {
                 double hpPercent = (double) current / max;
                 Material mat = block.getMaterialUsed().getMaterial();
                 
-                // Tiered Drop Math
+                if (!block.isMatured() && block.getPendingHP() > 0) {
+                    int refundCount = (int) Math.ceil((double) block.getPendingHP() / block.getMaterialUsed().getBreaksPerReinforce());
+                    if (refundCount > 0) {
+                        event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, refundCount));
+                    }
+                }
+
                 if (block.isDecaying()) {
-                    // Decaying = 0% chance
                 } else if (hpPercent >= 1.0) {
-                    // 100% HP: 1 guaranteed, 50% chance for a 2nd
                     event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
                     if (Utils.random.nextBoolean()) {
                         event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
                     }
                 } else if (hpPercent >= 0.50) {
-                    // 50% - 99% HP: 1 guaranteed
                     event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
                 } else if (hpPercent >= 0.25) {
-                    // 25% - 49% HP: Decreasing chance for 1
-                    // Maps 0.25 -> 1%, 0.49 -> 99%
                     double chance = ((hpPercent - 0.25) / 0.24); 
                     if (Utils.random.nextDouble() <= chance) {
                         event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
                     }
                 }
                 
-                block.damageBlock(player.getEyeLocation(), 2147483647);
+                block.damageBlock(player.getEyeLocation(), player, 2147483647);
             } 
             
             // ENEMY Break
             else {
-                block.damageBlock(player.getEyeLocation(), 1);
+                // STRICTLY CLIENT-SIDE: The attacker deals damage and ONLY the attacker sees the hologram update
+                block.damageBlock(player.getEyeLocation(), player, 1);
+                
                 if (block.getBreaksLeft() >= 0) {
                     boolean damageOnlyOnLastBreak = ConfigurationYaml.getBoolean("reinforcement_damage_on_break_only");
 
                     if (!damageOnlyOnLastBreak || block.getBreaksLeft() == 0) {
                         ItemStack hand = player.getInventory().getItemInMainHand();
-                        if (hand.getItemMeta() instanceof Damageable meta) {
+                        if (hand.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable meta) {
                             meta.setDamage(meta.getDamage() + 1);
                             hand.setItemMeta(meta);
                         }
@@ -330,7 +495,7 @@ public class Events implements Listener {
                     }
                 }
             }
-            reinforcedBlock.damageBlock(sourceLocation, damage);
+            reinforcedBlock.damageBlock(sourceLocation, null, damage);
         }
     }
 
@@ -352,7 +517,7 @@ public class Events implements Listener {
         if (reinforcedBlock != null) {
             event.setCancelled(true);
             if (doFireSpread)
-                reinforcedBlock.damageBlock(reinforcedBlock.getLocation(), 1);
+                reinforcedBlock.damageBlock(reinforcedBlock.getLocation(), null, 1);
         }
     }
 
@@ -363,31 +528,51 @@ public class Events implements Listener {
         
         if (lodestone != null) {
             event.setCancelled(true);
-            lodestone.damageBlock(player.getEyeLocation(), 1); // Cost them Lodestone HP to try and build
-            player.sendActionBar(net.kyori.adventure.text.Component.text("A forcefield prevented you from building!", net.kyori.adventure.text.format.NamedTextColor.YELLOW));
+            // Placing blocks is always penalized
+            enforceForcefield(lodestone, player, true, "A forcefield prevented you from building!");
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public static void onPistonExtend(BlockPistonExtendEvent event) {
-        if (ReinforcedBlock.getAtLocation(event.getBlock().getLocation()) != null) {
-            event.setCancelled(true);
-            return;
-        }
+        Location from = event.getBlock().getLocation();
+        
         for (Block block : event.getBlocks()) {
-            if (ReinforcedBlock.getAtLocation(block.getLocation()) != null) {
-                event.setCancelled(true);
-                return;
+            Location to = block.getRelative(event.getDirection()).getLocation();
+            
+            for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
+                if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
+                    boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
+                    boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+                    
+                    // If the piston is trying to push a block INTO the forcefield from the outside
+                    if (toInField && !fromInField) {
+                        event.setCancelled(true);
+                        return;
+                    }
+                }
             }
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public static void onPistonRetract(BlockPistonRetractEvent event) {
+        Location from = event.getBlock().getLocation();
+        
         for (Block block : event.getBlocks()) {
-            if (ReinforcedBlock.getAtLocation(block.getLocation()) != null) {
-                event.setCancelled(true);
-                return;
+            Location to = block.getLocation(); // The block being pulled
+            
+            for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
+                if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
+                    boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
+                    boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+                    
+                    // If the piston is trying to pull a block OUT OF the forcefield to the outside
+                    if (toInField && !fromInField) {
+                        event.setCancelled(true);
+                        return;
+                    }
+                }
             }
         }
     }
@@ -433,35 +618,250 @@ public class Events implements Listener {
                 }
             });
         }
+
+        if (pendingGroupSettings.containsKey(uuid)) {
+            event.setCancelled(true);
+            String groupName = pendingGroupSettings.remove(uuid);
+            String input = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+            
+            if (input.equalsIgnoreCase("cancel")) {
+                player.sendMessage("§cAction cancelled.");
+                return;
+            }
+
+            org.bukkit.Bukkit.getScheduler().runTask(org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class), () -> {
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group == null) return;
+
+                if (input.startsWith("@")) {
+                    // --- TRANSFER OWNERSHIP ---
+                    String targetName = input.substring(1);
+                    Player target = org.bukkit.Bukkit.getPlayerExact(targetName); // Require them to be online for safety
+                    if (target == null) {
+                        player.sendMessage("§cPlayer not found or is offline.");
+                        return;
+                    }
+                    if (group.getOwner().equals(player.getUniqueId())) {
+                        group.setOwner(target.getUniqueId());
+                        group.addMember(target.getUniqueId(), "OWNER"); 
+                        group.addMember(player.getUniqueId(), "ADMIN"); // Demote old owner so they don't get locked out entirely
+                        org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().saveGroup(group);
+                        player.sendMessage("§aTransferred Primary Ownership of '" + groupName + "' to " + target.getName());
+                    } else {
+                        player.sendMessage("§cOnly the Primary Owner can transfer ownership.");
+                    }
+                } else {
+                    // --- RENAME GROUP ---
+                    // Global Uniqueness Check
+                    if (input.equalsIgnoreCase("gui") || input.equalsIgnoreCase("off") || com.isilently.reinforcement.utils.GroupManager.getGroup(input) != null) {
+                        player.sendMessage("§cThat name is invalid or already taken by another group!");
+                        return;
+                    }
+                    
+                    // 1. Update all three SQLite tables safely
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().renameGroup(groupName, input);
+                    // 2. Update GroupManager map
+                    com.isilently.reinforcement.utils.GroupManager.renameGroupInMemory(groupName, input);
+                    
+                    // 3. Update all currently loaded holograms in the world visually
+                    for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
+                        if (rb.getGroupName().equalsIgnoreCase(groupName)) {
+                            rb.setGroupName(input);
+                            rb.formatHologramName(); 
+                        }
+                    }
+                    player.sendMessage("§aGroup successfully renamed to '" + input + "'!");
+                }
+            });
+            return;
+        }
     }
 
     @EventHandler
     public static void onInventoryClick(org.bukkit.event.inventory.InventoryClickEvent event) {
-        net.kyori.adventure.text.Component titleComp = event.getView().title();
-        String title = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(titleComp);
+        String title = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(event.getView().title());
+        if (event.getCurrentItem() == null) return;
+        
+        Player player = (Player) event.getWhoClicked();
+        Material clickedMat = event.getCurrentItem().getType();
+        String clickedName = event.getCurrentItem().getItemMeta().hasDisplayName() ? event.getCurrentItem().getItemMeta().getDisplayName() : "";
 
-        if (title.startsWith("Group: ")) {
+        // Lock down all custom menus
+        if (title.equals("My Reinforcement Groups") || title.startsWith("Group: ") || title.startsWith("Members: ") || title.startsWith("Edit Role: ")) {
             event.setCancelled(true);
-            if (event.getCurrentItem() == null) return;
             
-            Player player = (Player) event.getWhoClicked();
-            String groupName = title.replace("Group: ", "").trim();
-            Material clickedItem = event.getCurrentItem().getType();
+            // 1. MASTER LIST -> DASHBOARD
+            if (title.equals("My Reinforcement Groups") && clickedMat == Material.PLAYER_HEAD) {
+                String groupName = clickedName.replace("§b", "");
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group != null) com.isilently.reinforcement.commands.GroupGUI.openGroupDashboard(player, group);
+                return;
+            }
+            
+            // 2. DASHBOARD NAVIGATION
+            if (title.startsWith("Group: ")) {
+                String groupName = title.replace("Group: ", "");
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group == null) return;
+                
+                if (clickedMat == Material.ARROW) com.isilently.reinforcement.commands.GroupGUI.openMasterList(player);
+                if (clickedMat == Material.PLAYER_HEAD) com.isilently.reinforcement.commands.GroupGUI.openMemberList(player, group);
+                if (clickedMat == Material.EMERALD && group.getRoleWeight(player.getUniqueId()) >= 3) {
+                    player.closeInventory();
+                    pendingGroupAdd.put(player.getUniqueId(), groupName);
+                    player.sendMessage("§aType the name of the player to invite in chat:");
+                }
+                if (clickedMat == Material.ANVIL) {
+                    if (group.getName().startsWith("@")) {
+                        player.sendMessage("§cPersonal groups cannot be renamed or transferred.");
+                        return;
+                    }
+                    if (group.getRoleWeight(player.getUniqueId()) < 4) {
+                        player.sendMessage("§cYou must be an Owner to access these settings.");
+                        return;
+                    }
+                    player.closeInventory();
+                    pendingGroupSettings.put(player.getUniqueId(), groupName);
+                    player.sendMessage("§8[§bGroup Settings§8]");
+                    player.sendMessage("§eType a new name to rename the group.");
+                    player.sendMessage("§eOr type §b@PlayerName §eto transfer Primary Ownership.");
+                    player.sendMessage("§7(Type 'cancel' to abort)");
+                    return;
+                }
+                return;
+            }
+            
+            // 3. MEMBERS LIST -> ROLE EDITOR
+            if (title.startsWith("Members: ")) {
+                String groupName = title.replace("Members: ", "");
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group == null) return;
+                
+                if (clickedMat == Material.ARROW) {
+                    com.isilently.reinforcement.commands.GroupGUI.openGroupDashboard(player, group);
+                    return;
+                }
+                
+                if (clickedMat == Material.PLAYER_HEAD) {
+                    org.bukkit.inventory.meta.SkullMeta sm = (org.bukkit.inventory.meta.SkullMeta) event.getCurrentItem().getItemMeta();
+                    UUID targetUUID = sm.getOwningPlayer().getUniqueId();
+                    
+                    // Prevent editing Primary Owner, or someone with a higher/equal rank than you
+                    if (group.getRoleWeight(targetUUID) >= group.getRoleWeight(player.getUniqueId())) {
+                        player.sendMessage("§cYou cannot edit permissions for this player.");
+                        return;
+                    }
+                    
+                    // Track who we are editing before opening the next menu
+                    editingPlayerGroup.put(player.getUniqueId(), groupName);
+                    editingPlayerTarget.put(player.getUniqueId(), targetUUID);
+                    com.isilently.reinforcement.commands.GroupGUI.openRoleEditor(player, group, targetUUID);
+                }
+                return;
+            }
+            
+            // 4. RED/GREEN DYE ROLE EDITOR
+            if (title.startsWith("Edit Role: ")) {
+                String groupName = editingPlayerGroup.get(player.getUniqueId());
+                UUID targetUUID = editingPlayerTarget.get(player.getUniqueId());
+                if (groupName == null || targetUUID == null) return;
+                
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group == null) return;
 
-            if (clickedItem == Material.EMERALD_BLOCK) {
-                player.closeInventory();
-                pendingGroupAdd.put(player.getUniqueId(), groupName);
-                player.sendMessage(net.kyori.adventure.text.Component.text(
-                    "Type the name of the player to ADD to group '" + groupName + "' in chat:", 
-                    net.kyori.adventure.text.format.NamedTextColor.GREEN
-                ));
-            } else if (clickedItem == Material.REDSTONE_BLOCK) {
-                player.closeInventory();
-                pendingGroupRemove.put(player.getUniqueId(), groupName);
-                player.sendMessage(net.kyori.adventure.text.Component.text(
-                    "Type the name of the player to REMOVE from group '" + groupName + "' in chat:", 
-                    net.kyori.adventure.text.format.NamedTextColor.RED
-                ));
+                if (clickedMat == Material.ARROW) {
+                    com.isilently.reinforcement.commands.GroupGUI.openMemberList(player, group);
+                    return;
+                }
+
+                if (clickedMat == Material.BARRIER) {
+                    group.removeMember(targetUUID);
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().saveGroup(group);
+                    player.sendMessage("§cPlayer removed from the group.");
+                    com.isilently.reinforcement.commands.GroupGUI.openMemberList(player, group);
+                    return;
+                }
+
+                // Identify which role they clicked based on the slot index
+                String newRole = null;
+                if (event.getSlot() == 10) newRole = "OWNER";
+                if (event.getSlot() == 12) newRole = "ADMIN";
+                if (event.getSlot() == 14) newRole = "MOD";
+                if (event.getSlot() == 16) newRole = "MEMBER";
+
+                if (newRole != null) {
+                    group.addMember(targetUUID, newRole); // Update in memory
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().saveGroup(group); // Save to SQLite
+                    player.sendMessage("§aRole updated to " + newRole + "!");
+                    com.isilently.reinforcement.commands.GroupGUI.openRoleEditor(player, group, targetUUID); // Refresh GUI instantly
+                }
+            }
+        }
+    }
+
+    // 1. Block Enemy Buckets
+    @EventHandler(ignoreCancelled = true)
+    public static void onBucketEmpty(org.bukkit.event.player.PlayerBucketEmptyEvent event) {
+        ReinforcedBlock lodestone = getProtectingLodestone(event.getBlock().getLocation(), event.getPlayer().getUniqueId());
+        if (lodestone != null) {
+            event.setCancelled(true);
+            enforceForcefield(lodestone, event.getPlayer(), false, "A forcefield repels the liquid!");
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public static void onBucketFill(org.bukkit.event.player.PlayerBucketFillEvent event) {
+        ReinforcedBlock lodestone = getProtectingLodestone(event.getBlock().getLocation(), event.getPlayer().getUniqueId());
+        if (lodestone != null) {
+            event.setCancelled(true);
+            enforceForcefield(lodestone, event.getPlayer(), false, "A forcefield blocks your bucket!");
+        }
+    }
+
+    // 2. Block Ender Pearls & Chorus Fruit into Enemy Territory
+    @EventHandler(ignoreCancelled = true)
+    public static void onPlayerTeleport(org.bukkit.event.player.PlayerTeleportEvent event) {
+        if (event.getCause() == org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL || 
+            event.getCause() == org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT) {
+            ReinforcedBlock lodestone = getProtectingLodestone(event.getTo(), event.getPlayer().getUniqueId());
+            if (lodestone != null) {
+                event.setCancelled(true);
+                enforceForcefield(lodestone, event.getPlayer(), false, "A forcefield deflected your teleport!");
+            }
+        }
+    }
+
+    // 3. Block Bone Meal & Flint and Steel
+    @EventHandler
+    public static void onItemUse(PlayerInteractEvent event) {
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.getItem() != null) {
+            Material item = event.getItem().getType();
+            if (item == Material.BONE_MEAL || item == Material.FLINT_AND_STEEL || item == Material.FIRE_CHARGE) {
+                ReinforcedBlock lodestone = getProtectingLodestone(event.getClickedBlock().getLocation(), event.getPlayer().getUniqueId());
+                if (lodestone != null) {
+                    event.setCancelled(true);
+                    enforceForcefield(lodestone, event.getPlayer(), false, "A forcefield blocks that item!");
+                }
+            }
+        }
+    }
+
+    // 4. Block Fluids Flowing in from the outside
+    @EventHandler(ignoreCancelled = true)
+    public static void onFluidFlow(org.bukkit.event.block.BlockFromToEvent event) {
+        Location from = event.getBlock().getLocation();
+        Location to = event.getToBlock().getLocation();
+        
+        for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
+            if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
+                boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
+                boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+                
+                // If the fluid is trying to cross the border INTO the forcefield from the outside, stop it
+                if (toInField && !fromInField) {
+                    event.setCancelled(true);
+                    return;
+                }
             }
         }
     }

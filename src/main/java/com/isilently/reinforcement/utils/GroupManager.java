@@ -23,7 +23,21 @@ public class GroupManager {
         return groups.get(name.toLowerCase());
     }
 
+    public static java.util.Collection<Group> getAllGroups() {
+        return groups.values();
+    }
+
     public static void deleteGroup(String name) {
         groups.remove(name.toLowerCase());
+    }
+
+    public static void renameGroupInMemory(String oldName, String newName) {
+        Group group = getGroup(oldName);
+        if (group != null) {
+            // Remove the old key, update the object, insert the new key
+            groups.remove(oldName.toLowerCase());
+            group.setName(newName);
+            groups.put(newName.toLowerCase(), group);
+        }
     }
 }

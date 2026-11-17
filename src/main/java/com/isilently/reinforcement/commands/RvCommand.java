@@ -1,42 +1,45 @@
 package com.isilently.reinforcement.commands;
 
-import java.util.ArrayList;
-import java.util.List;
-
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
-import com.isilently.reinforcement.utils.LangYaml;
-import com.isilently.reinforcement.utils.Utils;
-
-@CommandInfo(command = "rv", description = "Toggles viewing of reinforced blocks", permission = "Reinforced.rv")
+@CommandInfo(command = "rv", permission = "")
 public class RvCommand implements PluginCommand {
+    private static final Set<UUID> toggledPlayers = new HashSet<>();
 
-  protected static List<Player> rvToggle = new ArrayList<>();
-
-  @Override
-  public boolean execute(CommandSender sender, Command cmd, String label, String[] args) {
-
-    if (sender instanceof ConsoleCommandSender) {
-      return true;
+    public static Set<UUID> getToggledPlayers() {
+        return toggledPlayers;
     }
 
-    Player player = (Player)sender;
+    @Override
+    public boolean execute(CommandSender sender, Command cmd, String label, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Players only.");
+            return true;
+        }
 
-    if (rvToggle.contains(player)) {
-      rvToggle.remove(player);
-      Utils.sendMessage(player, LangYaml.getString("reinforcement_visibility_off"));
-    }
-    else {
-      rvToggle.add(player);
-      Utils.sendMessage(player, LangYaml.getString("reinforcement_visibility_on"));
-    }
-    return true;
-  }
+        // Determine target state (defaults to flipping the current toggle)
+        boolean turnOn = !toggledPlayers.contains(player.getUniqueId()); 
 
-  public static List<Player> getToggledPlayers() {
-    return rvToggle;
-  }
+        if (args.length > 0) {
+            if (args[0].equalsIgnoreCase("on")) turnOn = true;
+            else if (args[0].equalsIgnoreCase("off")) turnOn = false;
+        }
+
+        if (turnOn) {
+            toggledPlayers.add(player.getUniqueId());
+            player.sendMessage("§aProximity block viewing enabled.");
+        } else {
+            toggledPlayers.remove(player.getUniqueId());
+            player.sendMessage("§cProximity block viewing disabled.");
+            
+            // Clean up any holograms that are currently floating for this player
+            com.isilently.reinforcement.Events.visibleBlocks.forEach(b -> b.getHologram().hideHologramDelayed(player));
+        }
+        return true;
+    }
 }

@@ -15,6 +15,7 @@ import org.bukkit.Location;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.isilently.reinforcement.ReinforceMaterial;
+import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.entity.ReinforcedBlock;
 
 public class SQLBridge {
@@ -36,6 +37,12 @@ public class SQLBridge {
             File dbFile = new File(dataFolder, "reinforcements.db");
             String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
             con = DriverManager.getConnection(url);
+            
+            // Enable foreign keys for cascade deletes
+            try (Statement st = con.createStatement()) {
+                st.execute("PRAGMA foreign_keys = ON;");
+            }
+            
             plugin.getLogger().info("Successfully connected to Reinforcement SQLite database.");
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to connect to SQLite database!", e);
@@ -43,10 +50,9 @@ public class SQLBridge {
     }
 
     private void setupTables() {
-        try (Statement stm = con.createStatement()) {
+        try (java.sql.Statement stm = con.createStatement()) {
             stm.execute("CREATE TABLE IF NOT EXISTS groups (" +
-                    "GroupID INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                    "Name TEXT UNIQUE NOT NULL, " +
+                    "GroupName TEXT PRIMARY KEY, " +
                     "OwnerUUID TEXT NOT NULL, " +
                     "LastActive INTEGER NOT NULL, " +
                     "PublicInteract BOOLEAN NOT NULL DEFAULT 0, " +
@@ -55,11 +61,11 @@ public class SQLBridge {
                     ");");
 
             stm.execute("CREATE TABLE IF NOT EXISTS group_members (" +
-                    "GroupID INTEGER NOT NULL, " +
+                    "GroupName TEXT NOT NULL, " +
                     "PlayerUUID TEXT NOT NULL, " +
                     "Role TEXT NOT NULL, " +
-                    "PRIMARY KEY (GroupID, PlayerUUID), " +
-                    "FOREIGN KEY (GroupID) REFERENCES groups(GroupID) ON DELETE CASCADE" +
+                    "PRIMARY KEY (GroupName, PlayerUUID), " +
+                    "FOREIGN KEY (GroupName) REFERENCES groups(GroupName) ON DELETE CASCADE" +
                     ");");
 
             stm.execute("CREATE TABLE IF NOT EXISTS reinforced_blocks (" +
@@ -77,8 +83,8 @@ public class SQLBridge {
                     "PRIMARY KEY (World, X, Y, Z)" +
                     ");");
 
-        } catch (SQLException e) {
-            plugin.getLogger().log(Level.SEVERE, "Could not create Reinforcement tables!", e);
+        } catch (java.sql.SQLException e) {
+            plugin.getLogger().log(java.util.logging.Level.SEVERE, "Could not create Reinforcement tables!", e);
         }
     }
 
@@ -86,7 +92,102 @@ public class SQLBridge {
         return con;
     }
 
-    // --- REINFORCED BLOCKS QUERIES ---
+    // --- GROUP QUERIES ---
+
+    public void saveGroup(Group group) {
+        String sql = "INSERT OR REPLACE INTO groups (GroupName, OwnerUUID, LastActive, PublicInteract, PublicContainer, PublicRedstone) VALUES (?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement pstmt = con.prepareStatement(sql)) {
+            pstmt.setString(1, group.getName());
+            pstmt.setString(2, group.getOwner().toString());
+            pstmt.setLong(3, group.getLastActive());
+            pstmt.setBoolean(4, group.isPublicInteract());
+            pstmt.setBoolean(5, group.isPublicContainer());
+            pstmt.setBoolean(6, group.isPublicRedstone());
+            pstmt.executeUpdate();
+            
+            // Re-sync members
+            try (PreparedStatement del = con.prepareStatement("DELETE FROM group_members WHERE GroupName = ?")) {
+                del.setString(1, group.getName());
+                del.executeUpdate();
+            }
+            
+            String memSql = "INSERT INTO group_members (GroupName, PlayerUUID, Role) VALUES (?, ?, ?)";
+            try (PreparedStatement memStmt = con.prepareStatement(memSql)) {
+                for (java.util.Map.Entry<UUID, String> entry : group.getMembers().entrySet()) {
+                    memStmt.setString(1, group.getName());
+                    memStmt.setString(2, entry.getKey().toString());
+                    memStmt.setString(3, entry.getValue());
+                    memStmt.addBatch();
+                }
+                memStmt.executeBatch();
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to save group: " + group.getName(), e);
+        }
+    }
+
+    public void renameGroup(String oldName, String newName) {
+        try (Statement st = con.createStatement()) {
+            st.execute("PRAGMA foreign_keys = OFF;"); 
+            
+            try (PreparedStatement p1 = con.prepareStatement("UPDATE groups SET GroupName = ? WHERE GroupName = ?");
+                 PreparedStatement p2 = con.prepareStatement("UPDATE group_members SET GroupName = ? WHERE GroupName = ?");
+                 PreparedStatement p3 = con.prepareStatement("UPDATE reinforced_blocks SET GroupName = ? WHERE GroupName = ?")) {
+                
+                p1.setString(1, newName); p1.setString(2, oldName); p1.executeUpdate();
+                p2.setString(1, newName); p2.setString(2, oldName); p2.executeUpdate();
+                p3.setString(1, newName); p3.setString(2, oldName); p3.executeUpdate();
+            }
+            
+            st.execute("PRAGMA foreign_keys = ON;"); 
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to rename group in database!", e);
+        }
+    }
+
+    public void deleteGroup(String groupName) {
+        try (PreparedStatement pstmt = con.prepareStatement("DELETE FROM groups WHERE GroupName = ?")) {
+            pstmt.setString(1, groupName);
+            pstmt.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to delete group: " + groupName, e);
+        }
+    }
+
+    public void loadAllGroups() {
+        String sql = "SELECT * FROM groups";
+        int loaded = 0;
+        try (Statement stmt = con.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String name = rs.getString("GroupName");
+                UUID owner = UUID.fromString(rs.getString("OwnerUUID"));
+                Group group = GroupManager.createGroup(name, owner); // Assumes this registers it in memory
+                
+                if (group != null) {
+                    group.setLastActive(rs.getLong("LastActive"));
+                    group.setPublicInteract(rs.getBoolean("PublicInteract"));
+                    group.setPublicContainer(rs.getBoolean("PublicContainer"));
+                    group.setPublicRedstone(rs.getBoolean("PublicRedstone"));
+                    
+                    // Load members
+                    try (PreparedStatement memStmt = con.prepareStatement("SELECT * FROM group_members WHERE GroupName = ?")) {
+                        memStmt.setString(1, name);
+                        try (ResultSet mrs = memStmt.executeQuery()) {
+                            while (mrs.next()) {
+                                group.getMembers().put(UUID.fromString(mrs.getString("PlayerUUID")), mrs.getString("Role"));
+                            }
+                        }
+                    }
+                    loaded++;
+                }
+            }
+            plugin.getLogger().info("Loaded " + loaded + " reinforcement groups.");
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to load groups!", e);
+        }
+    }
+    
+    // --- BLOCK QUERIES ---
 
     public void saveBlock(ReinforcedBlock block) {
         String sql = "INSERT OR REPLACE INTO reinforced_blocks " +
@@ -112,6 +213,7 @@ public class SQLBridge {
     }
 
     public void removeBlock(Location loc) {
+        if (loc == null || loc.getWorld() == null) return;
         String sql = "DELETE FROM reinforced_blocks WHERE World = ? AND X = ? AND Y = ? AND Z = ?";
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, loc.getWorld().getName());
