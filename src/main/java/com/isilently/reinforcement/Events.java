@@ -40,12 +40,15 @@ public class Events implements Listener {
 
     public static Set<ReinforcedBlock> visibleBlocks = new HashSet<>();
 
+    public static final java.util.Map<java.util.UUID, String> headTextureCache = new java.util.HashMap<>();
+
     public static final java.util.Map<java.util.UUID, String> editingPlayerGroup = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, java.util.UUID> editingPlayerTarget = new java.util.HashMap<>();
 
     public static final java.util.Map<java.util.UUID, String> pendingGroupAdd = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, String> pendingGroupRemove = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, String> pendingGroupLink = new java.util.HashMap<>();
+    public static final java.util.Map<java.util.UUID, String> pendingInvites = new java.util.HashMap<>();
     public static final java.util.Map<java.util.UUID, String> pendingGroupSettings = new java.util.HashMap<>();
 
     public static final java.util.Map<java.util.UUID, Long> forcefieldCooldown = new java.util.HashMap<>();
@@ -89,9 +92,11 @@ public class Events implements Listener {
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_BLOCK) {
             if (player.getInventory().getItemInMainHand().getType() == Material.STICK && reinforcedAtTarget != null) {
                 sendReinforcementInfo(player, reinforcedAtTarget);
-                reinforcedAtTarget.displayNearest(player.getLocation(), player, true);
                 
-                // NEW: Draw the forcefield perimeter if inspecting a lodestone
+                // FIX: If they have /rv turned on, do NOT let the stick inspector hide the hologram!
+                boolean hasRvOn = RvCommand.getToggledPlayers().contains(player.getUniqueId());
+                reinforcedAtTarget.displayNearest(player.getLocation(), player, !hasRvOn);
+                
                 if (reinforcedAtTarget.isLodestone()) {
                     reinforcedAtTarget.drawOutline(player);
                 }
@@ -585,7 +590,7 @@ public class Events implements Listener {
         if (pendingGroupAdd.containsKey(uuid)) {
             event.setCancelled(true);
             String groupName = pendingGroupAdd.remove(uuid);
-            String targetName = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(event.message());
+            String targetName = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
             
             org.bukkit.Bukkit.getScheduler().runTask(org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class), () -> {
                 Player target = org.bukkit.Bukkit.getPlayerExact(targetName);
@@ -593,11 +598,13 @@ public class Events implements Listener {
                     player.sendMessage("§cPlayer not found or offline.");
                     return;
                 }
-                com.isilently.reinforcement.entity.Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
-                if (group != null) {
-                    group.addMember(target.getUniqueId());
-                    player.sendMessage("§aAdded " + target.getName() + " to group " + groupName + ".");
-                }
+                
+                // NEW: Send invite instead of forcing them in
+                pendingInvites.put(target.getUniqueId(), groupName);
+                player.sendMessage("§aInvite sent to " + target.getName() + ".");
+                
+                target.sendMessage("§8[§bReinforcement§8] §eYou have been invited to join group §b" + groupName + "§e!");
+                target.sendMessage("§7Type §a/rgroup join " + groupName + " §7to accept, or §c/rgroup deny " + groupName + " §7to decline.");
             });
             return;
         }
@@ -726,6 +733,13 @@ public class Events implements Listener {
                     player.sendMessage("§eType a new name to rename the group.");
                     player.sendMessage("§eOr type §b@PlayerName §eto transfer Primary Ownership.");
                     player.sendMessage("§7(Type 'cancel' to abort)");
+                    return;
+                }
+                if (clickedMat == Material.OAK_DOOR && clickedName.contains("Leave Group")) {
+                    group.removeMember(player.getUniqueId());
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().saveGroup(group);
+                    player.sendMessage("§aYou have left the group '" + groupName + "'.");
+                    player.closeInventory();
                     return;
                 }
                 return;
@@ -862,6 +876,52 @@ public class Events implements Listener {
                     event.setCancelled(true);
                     return;
                 }
+            }
+        }
+    }
+
+    @EventHandler
+    public static void onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        try {
+            org.bukkit.profile.PlayerProfile profile = player.getPlayerProfile();
+            if (profile.getTextures().getSkin() != null) {
+                headTextureCache.put(player.getUniqueId(), profile.getTextures().getSkin().toString());
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @EventHandler
+    public static void onCommandPreprocess(org.bukkit.event.player.PlayerCommandPreprocessEvent event) {
+        String msg = event.getMessage().toLowerCase();
+        
+        if (msg.startsWith("/rgroup join ")) {
+            event.setCancelled(true);
+            String groupName = event.getMessage().substring(13).trim();
+            Player player = event.getPlayer();
+            
+            if (groupName.equalsIgnoreCase(pendingInvites.get(player.getUniqueId()))) {
+                Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
+                if (group != null) {
+                    group.addMember(player.getUniqueId()); // Defaults to MEMBER
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(ReinforcementPlugin.class).getSqlBridge().saveGroup(group);
+                    player.sendMessage("§aYou have successfully joined '" + group.getName() + "'!");
+                    pendingInvites.remove(player.getUniqueId());
+                } else {
+                    player.sendMessage("§cThat group no longer exists.");
+                }
+            } else {
+                player.sendMessage("§cYou do not have a pending invite for that group.");
+            }
+        } 
+        else if (msg.startsWith("/rgroup deny ")) {
+            event.setCancelled(true);
+            String groupName = event.getMessage().substring(13).trim();
+            Player player = event.getPlayer();
+            
+            if (groupName.equalsIgnoreCase(pendingInvites.get(player.getUniqueId()))) {
+                pendingInvites.remove(player.getUniqueId());
+                player.sendMessage("§cYou declined the invite to '" + groupName + "'.");
             }
         }
     }

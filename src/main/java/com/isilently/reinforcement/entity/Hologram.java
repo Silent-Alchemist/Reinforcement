@@ -44,6 +44,7 @@ public class Hologram {
     public Hologram(Location location) {
         Location dest = location.clone().add(0.5f, -1.225f, 0.5f);
         origin = dest;
+        purgeGhostEntities(); // NEW: Sweep for ghosts before spawning
 
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
 
@@ -181,6 +182,24 @@ public class Hologram {
         if (indicator != null) {
             indicator.setCustomName(text);
             indicator.setCustomNameVisible(!hidden);
+        }
+    }
+
+    private void purgeGhostEntities() {
+        if (origin == null || origin.getWorld() == null) return;
+        
+        // FIX: Force the chunk to load so the server can actually see the ghost entities on startup
+        if (!origin.getChunk().isLoaded()) {
+            origin.getChunk().load();
+        }
+        
+        for (org.bukkit.entity.Entity e : origin.getWorld().getNearbyEntities(origin, 0.5, 2.0, 0.5)) {
+            if (e instanceof org.bukkit.entity.ArmorStand) {
+                org.bukkit.entity.ArmorStand as = (org.bukkit.entity.ArmorStand) e;
+                if (!as.isVisible() && as.isMarker()) {
+                    as.remove();
+                }
+            }
         }
     }
 

@@ -59,10 +59,24 @@ public class GroupGUI {
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             SkullMeta meta = (SkullMeta) head.getItemMeta();
             
-            // FIX: Only fetch skins for online players to prevent Mojang API 429 errors
-            Player onlineOwner = Bukkit.getPlayer(g.getOwner());
-            if (onlineOwner != null) {
-                meta.setOwningPlayer(onlineOwner);
+            UUID targetUUID = g.getOwner();
+            Player onlinePlayer = Bukkit.getPlayer(targetUUID); 
+            if (onlinePlayer != null) {
+                meta.setOwningPlayer(onlinePlayer);
+            } else if (com.isilently.reinforcement.Events.headTextureCache.containsKey(targetUUID)) {
+                try {
+                    // Use createPlayerProfile instead of createProfile
+                    org.bukkit.profile.PlayerProfile profile = Bukkit.createPlayerProfile(targetUUID);
+                    org.bukkit.profile.PlayerTextures textures = profile.getTextures();
+                    textures.setSkin(new java.net.URL(com.isilently.reinforcement.Events.headTextureCache.get(targetUUID)));
+                    profile.setTextures(textures);
+                    // Use setOwnerProfile instead of setPlayerProfile
+                    meta.setOwnerProfile(profile);
+                } catch (Exception ignored) {
+                    meta.setOwningPlayer(Bukkit.getOfflinePlayer(targetUUID)); 
+                }
+            } else {
+                meta.setOwningPlayer(Bukkit.getOfflinePlayer(targetUUID));
             }
             
             meta.setDisplayName("§b" + g.getName());
@@ -92,10 +106,21 @@ public class GroupGUI {
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             SkullMeta meta = (SkullMeta) head.getItemMeta();
             
-            // FIX: Prevent 429 here as well
-            Player onlineMember = Bukkit.getPlayer(memberUUID);
-            if (onlineMember != null) {
-                meta.setOwningPlayer(onlineMember);
+            Player onlinePlayer = Bukkit.getPlayer(memberUUID); 
+            if (onlinePlayer != null) {
+                meta.setOwningPlayer(onlinePlayer);
+            } else if (com.isilently.reinforcement.Events.headTextureCache.containsKey(memberUUID)) {
+                try {
+                    org.bukkit.profile.PlayerProfile profile = Bukkit.createPlayerProfile(memberUUID);
+                    org.bukkit.profile.PlayerTextures textures = profile.getTextures();
+                    textures.setSkin(new java.net.URL(com.isilently.reinforcement.Events.headTextureCache.get(memberUUID)));
+                    profile.setTextures(textures);
+                    meta.setOwnerProfile(profile);
+                } catch (Exception ignored) {
+                    meta.setOwningPlayer(Bukkit.getOfflinePlayer(memberUUID)); 
+                }
+            } else {
+                meta.setOwningPlayer(Bukkit.getOfflinePlayer(memberUUID));
             }
             
             String pName = Bukkit.getOfflinePlayer(memberUUID).getName();
@@ -135,6 +160,10 @@ public class GroupGUI {
             inv.setItem(15, createItem(Material.ANVIL, "§eGroup Settings", "§7Rename or transfer ownership"));
         } else {
             inv.setItem(15, createItem(Material.BARRIER, "§cGroup Settings", "§8Requires Owner permissions"));
+        }
+
+        if (group.getRoleWeight(player.getUniqueId()) < 5 && group.getRoleWeight(player.getUniqueId()) > 0) {
+            inv.setItem(26, createItem(Material.OAK_DOOR, "§cLeave Group", "§7Revoke your membership"));
         }
         
         inv.setItem(22, createItem(Material.ARROW, "§cBack to Group List"));
