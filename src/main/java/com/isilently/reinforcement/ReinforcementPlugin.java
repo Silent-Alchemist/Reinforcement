@@ -36,6 +36,14 @@ public class ReinforcementPlugin extends JavaPlugin {
         sqlBridge = new SQLBridge(this);
 
         ConfigurationYaml.loadConfigurationFile();
+        int decayGraceDays = ConfigurationYaml.getInt("reinforcement_decay_grace_days", 30);
+        int decayPercent = ConfigurationYaml.getInt("reinforcement_decay_percent_per_day", 10);
+        if (decayGraceDays < 0) {
+            getLogger().warning("reinforcement_decay_grace_days cannot be negative; using 0.");
+        }
+        if (decayPercent < 0 || decayPercent > 100) {
+            getLogger().warning("reinforcement_decay_percent_per_day must be between 0 and 100; it will be clamped.");
+        }
         LangYaml.loadLang();
         DataYaml.loadDataFile();
 

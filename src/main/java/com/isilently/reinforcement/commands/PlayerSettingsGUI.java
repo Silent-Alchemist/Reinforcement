@@ -47,7 +47,7 @@ public final class PlayerSettingsGUI {
         inventory.setItem(22, GroupGUI.createItem(
                 Material.BOOK,
                 "§eNearby group filter: §f" + filterName,
-                "§7Set with §e/rv showgroup <name|id>",
+                "§7Set with §e/rv showgroup <name | id>",
                 "§7Clear with §e/rv showgroup off"));
 
         player.openInventory(inventory);

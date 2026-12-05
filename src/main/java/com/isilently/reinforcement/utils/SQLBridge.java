@@ -114,6 +114,8 @@ public class SQLBridge {
                     "PendingHP INTEGER NOT NULL DEFAULT 0, " +
                     "MaturityTimestamp INTEGER NOT NULL DEFAULT 0, " +
                     "HasRepairPenalty BOOLEAN NOT NULL DEFAULT 0, " +
+                    "DecayLastAppliedAt INTEGER NOT NULL DEFAULT 0, " +
+                    "DecayGroupLastActive INTEGER NOT NULL DEFAULT 0, " +
                     "IsLodestone BOOLEAN NOT NULL DEFAULT 0, " +
                     "ForcefieldUpkeepTimestamp INTEGER NOT NULL DEFAULT 0, " +
                     "ForcefieldUpkeepRemainder REAL NOT NULL DEFAULT 0, " +
@@ -125,6 +127,8 @@ public class SQLBridge {
         }
 
         ensureBlockColumn("IsLodestone", "BOOLEAN NOT NULL DEFAULT 0");
+        ensureBlockColumn("DecayLastAppliedAt", "INTEGER NOT NULL DEFAULT 0");
+        ensureBlockColumn("DecayGroupLastActive", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("ForcefieldUpkeepTimestamp", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("ForcefieldUpkeepRemainder", "REAL NOT NULL DEFAULT 0");
     }
@@ -515,8 +519,9 @@ public class SQLBridge {
     public void saveBlock(ReinforcedBlock block) {
         String sql = "INSERT OR REPLACE INTO reinforced_blocks " +
                 "(World, X, Y, Z, GroupName, MaterialType, OwnerUUID, CurrentHP, PendingHP, MaturityTimestamp, " +
-                "HasRepairPenalty, IsLodestone, ForcefieldUpkeepTimestamp, ForcefieldUpkeepRemainder) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "HasRepairPenalty, DecayLastAppliedAt, DecayGroupLastActive, IsLodestone, "
+                + "ForcefieldUpkeepTimestamp, ForcefieldUpkeepRemainder) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, block.getLocation().getWorld().getName());
@@ -530,9 +535,11 @@ public class SQLBridge {
             pstmt.setInt(9, block.getPendingHP());
             pstmt.setLong(10, block.getMaturationReadyTime());
             pstmt.setBoolean(11, block.hasRepairPenalty());
-            pstmt.setBoolean(12, block.isLodestone());
-            pstmt.setLong(13, block.getForcefieldUpkeepTimestamp());
-            pstmt.setDouble(14, block.getForcefieldUpkeepRemainder());
+            pstmt.setLong(12, block.getDecayLastAppliedAt());
+            pstmt.setLong(13, block.getDecayGroupLastActive());
+            pstmt.setBoolean(14, block.isLodestone());
+            pstmt.setLong(15, block.getForcefieldUpkeepTimestamp());
+            pstmt.setDouble(16, block.getForcefieldUpkeepRemainder());
             pstmt.executeUpdate();
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to save block at " + block.getLocation(), e);
@@ -613,6 +620,8 @@ public class SQLBridge {
                     rb.setMaturationReadyTime(rs.getLong("MaturityTimestamp"));
                     rb.setPendingHP(rs.getInt("PendingHP"));
                     rb.setHasRepairPenalty(rs.getBoolean("HasRepairPenalty"));
+                    rb.setDecayState(
+                            rs.getLong("DecayLastAppliedAt"), rs.getLong("DecayGroupLastActive"));
                     boolean isLodestone = rs.getBoolean("IsLodestone");
                     boolean legacyLodestone = !isLodestone
                             && ForcefieldConfig.matches(loc.getBlock().getType(), rMat);

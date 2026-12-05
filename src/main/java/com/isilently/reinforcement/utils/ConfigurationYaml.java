@@ -67,6 +67,14 @@ public class ConfigurationYaml {
             config.set(ForcefieldConfig.MINIMUM_SPACING_KEY, ForcefieldConfig.DEFAULT_MINIMUM_SPACING);
             saveDefaults = true;
         }
+        if (!config.contains("reinforcement_decay_grace_days", true)) {
+            config.set("reinforcement_decay_grace_days", 30);
+            saveDefaults = true;
+        }
+        if (!config.contains("reinforcement_decay_percent_per_day", true)) {
+            config.set("reinforcement_decay_percent_per_day", 10);
+            saveDefaults = true;
+        }
         if (saveDefaults) {
             JavaPlugin.getPlugin(ReinforcementPlugin.class).saveConfig();
         }

@@ -39,7 +39,7 @@ public class Group {
         this.name = name;
         this.owner = owner;
         this.members = new HashMap<>();
-        this.members.put(owner, "OWNER"); // FIX: Changed from BYPASS to OWNER
+        this.members.put(owner, "OWNER");
         this.lastActive = System.currentTimeMillis();
     }
 

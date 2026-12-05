@@ -1,8 +1,8 @@
 package com.isilently.reinforcement.entity;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,10 +33,7 @@ public class Hologram {
     Material lastHeadMaterial;
     private Map<Integer, String> textVariants = new HashMap<>();
     private boolean refreshOnNextShow;
-    // FIX: Lowered the base so items sit directly in the center of the block
     Vector originOffset = new Vector(0, -0.2f, 0);
-    
-    // FIX: Raised the text so it hovers cleanly above the item
     Vector indicatorOffset = new Vector(0, 1.15f, 0);
     
     int hideTimer;
@@ -44,13 +41,12 @@ public class Hologram {
     private final java.util.Map<UUID, Integer> delayHideTimers = new java.util.HashMap<>();
     boolean hidden = true;
     
-    // Tracks the specific players who are currently allowed to see this hologram
     private Set<UUID> viewers = new HashSet<>();
         
     public Hologram(Location location) {
         Location dest = location.clone().add(0.5f, -1.225f, 0.5f);
         origin = dest;
-        purgeGhostEntities(); // NEW: Sweep for ghosts before spawning
+        purgeGhostEntities();
         spawnEntities();
 
         holograms.add(this);
@@ -124,7 +120,6 @@ public class Hologram {
         lastHeadMaterial = material;
     }
 
-    // FIX: Require a Player parameter to reveal the entity ONLY to them
     public void showHologram(Player viewer) {
         showHologram(viewer, 0);
     }
@@ -181,7 +176,6 @@ public class Hologram {
         return indicator;
     }
 
-    // FIX: Hides the hologram from a specific player
     public void hideHologram(Player viewer) {
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
         
@@ -190,7 +184,6 @@ public class Hologram {
             hideFrom(viewer);
         }
 
-        // Only run the shrink animation and fully shut down if NO ONE is looking at it anymore
         if (viewers.isEmpty()) {
             Bukkit.getScheduler().cancelTask(hideTimer);
             Bukkit.getScheduler().cancelTask(doneHideTimer);
@@ -321,7 +314,6 @@ public class Hologram {
     private void purgeGhostEntities() {
         if (origin == null || origin.getWorld() == null) return;
         
-        // FIX: Force the chunk to load so the server can actually see the ghost entities on startup
         if (!origin.getChunk().isLoaded()) {
             origin.getChunk().load();
         }

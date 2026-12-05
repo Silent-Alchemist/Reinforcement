@@ -81,6 +81,8 @@ Current HP is always shown when the block's HP is displayed. Settings are saved 
 
 These display preferences apply to proximity viewing, stick inspection, and holograms shown when inspecting blocks that do not belong to you. Manual and automatic reinforcement feedback (`/re` and `/ra`) continues to show detailed HP information. Maturing blocks retain their maturation indicator.
 
+The `/rv` proximity scan currently checks a 5-block cube around the player and ray-traces up to 6 blocks for line of sight. This range is fixed in the current version and is not configurable.
+
 ## Groups and permissions
 
 Groups have a primary owner, owners, admins, moderators, and members. Group invitations require the target to be online and accepted by that player. A player can send up to 10 invitations per rolling minute; server admins are exempt. Existing pending invitations cannot be overwritten and expire after 10 minutes.
@@ -137,6 +139,8 @@ reinforcement_blocks:
 | `reinforcement_owner_bypass` | `false` | Lets the owner break their own ungrouped reinforcement without first depleting its HP. |
 | `reinforcement_explosion_strength` | `8` | Maximum reinforcement damage from an explosion; damage decreases with distance from the blast. |
 | `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
+| `reinforcement_decay_grace_days` | `30` | Group inactivity grace period before reinforcement decay starts; `0` removes the grace period. |
+| `reinforcement_decay_percent_per_day` | `10` | Percentage of remaining HP lost per full day after the grace period; set to `0` to disable inactivity decay. |
 | `reinforcement_forcefield_block` | `LODESTONE` | Block type that can register as a forcefield. |
 | `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |
 | `reinforcement_forcefield_radius` | `50` | Horizontal protection radius in blocks; values are clamped to `1`-`256`. |

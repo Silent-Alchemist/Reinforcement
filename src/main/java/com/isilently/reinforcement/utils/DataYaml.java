@@ -70,6 +70,9 @@ public class DataYaml {
                     block.setLodestone(Boolean.parseBoolean(data[4]));
                     String group = data[5];
                     block.setGroupName(group.equals("none") ? "" : group);
+                    if (data.length >= 8) {
+                        block.setDecayState(Long.parseLong(data[6]), Long.parseLong(data[7]));
+                    }
                 }
             }
         }
@@ -101,7 +104,9 @@ public class DataYaml {
                             + blockEntry.getValue().getOwner() + ", "
                             + blockEntry.getValue().getMaturationReadyTime() + ", "
                             + blockEntry.getValue().isLodestone() + ", "
-                            + group + "]";
+                            + group + ", "
+                            + blockEntry.getValue().getDecayLastAppliedAt() + ", "
+                            + blockEntry.getValue().getDecayGroupLastActive() + "]";
 
                     worldBlocks.put(location, dataString);
                 }

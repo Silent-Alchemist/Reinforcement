@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
-import java.util.HashMap;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -41,6 +40,8 @@ public class ReinforcedBlock {
     private int pendingHP;
     private boolean hasRepairPenalty;
     private boolean isDecaying;
+    private long decayLastAppliedAt;
+    private long decayGroupLastActive;
     private long forcefieldUpkeepTimestamp;
     private double forcefieldUpkeepRemainder;
 
@@ -64,8 +65,6 @@ public class ReinforcedBlock {
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
         this.forcefieldUpkeepTimestamp = maturationReadyTime;
 
-        // FIX: The block constructor doesn't inherently have a Player viewing it yet.
-        // Update the text and wait for a player to view it through /rv or inspection.
         formatHologramName(); 
     }
 
@@ -126,30 +125,64 @@ public class ReinforcedBlock {
 
     public void checkDecay() {
         Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
-        if (group == null) return;
-
-        long offlineTime = System.currentTimeMillis() - group.getLastActive();
-        long thirtyDays = 30L * 24 * 60 * 60 * 1000;
-
-        if (offlineTime > thirtyDays) {
-            this.isDecaying = true;
-            this.hasRepairPenalty = true;
-
-            // Example exponential math: lose 10% per day past 30 days
-            long daysPast30 = (offlineTime - thirtyDays) / (24 * 60 * 60 * 1000);
-            if (daysPast30 > 0) {
-                int newHp = this.breaksLeft;
-                for (int i = 0; i < daysPast30; i++) {
-                    newHp -= (int)(newHp * 0.10);
-                }
-                // Cap minimum at 1 HP so it doesn't vanish instantly
-                this.breaksLeft = Math.max(1, newHp);
-            }
-        } else {
-            // A Bypass member has logged in, stopping active decay.
-            // (But hasRepairPenalty remains true until a repair matures)
-            this.isDecaying = false;
+        if (group == null) {
+            isDecaying = false;
+            return;
         }
+
+        int graceDays = Math.max(0,
+                ConfigurationYaml.getInt("reinforcement_decay_grace_days", 30));
+        int decayPercent = Math.max(0,
+                Math.min(100, ConfigurationYaml.getInt("reinforcement_decay_percent_per_day", 10)));
+        if (decayPercent == 0) {
+            boolean changed = isDecaying || hasRepairPenalty;
+            isDecaying = false;
+            hasRepairPenalty = false;
+            if (changed) {
+                formatHologramName();
+                saveToDatabase();
+            }
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        long groupLastActive = group.getLastActive();
+        boolean activityBaselineChanged = decayGroupLastActive != groupLastActive;
+        if (activityBaselineChanged) {
+            decayGroupLastActive = groupLastActive;
+            decayLastAppliedAt = 0;
+        }
+
+        long dayMillis = 24L * 60 * 60 * 1000;
+        long decayStartsAt = groupLastActive + (long) graceDays * dayMillis;
+        boolean wasDecaying = isDecaying;
+        if (now <= decayStartsAt) {
+            isDecaying = false;
+            if (activityBaselineChanged || wasDecaying) saveToDatabase();
+            return;
+        }
+
+        isDecaying = true;
+        hasRepairPenalty = true;
+        long lastAppliedAt = Math.max(decayLastAppliedAt, decayStartsAt);
+        long daysDue = (now - lastAppliedAt) / dayMillis;
+        if (daysDue <= 0) {
+            if (!wasDecaying || activityBaselineChanged) {
+                formatHologramName();
+                saveToDatabase();
+            }
+            return;
+        }
+
+        int newHP = breaksLeft;
+        for (long day = 0; day < daysDue && newHP > 1; day++) {
+            int dailyLoss = Math.max(1, (int) ((long) newHP * decayPercent / 100));
+            newHP = Math.max(1, newHP - dailyLoss);
+        }
+        breaksLeft = newHP;
+        decayLastAppliedAt = lastAppliedAt + daysDue * dayMillis;
+        formatHologramName();
+        saveToDatabase();
     }
 
     public void processMaturation() {
@@ -215,7 +248,6 @@ public class ReinforcedBlock {
         saveToDatabase();
     }
 
-    // FIX: Requires a Player (can be null for environmental damage)
     public void damageBlock(Location source, Player viewer, int times) {
         processForcefieldUpkeep();
         if (destroyed) return;
@@ -422,6 +454,12 @@ public class ReinforcedBlock {
         this.forcefieldUpkeepRemainder = Double.isFinite(remainder)
                 ? Math.max(0, Math.min(remainder, 0.999999999))
                 : 0;
+    }
+    public long getDecayLastAppliedAt() { return decayLastAppliedAt; }
+    public long getDecayGroupLastActive() { return decayGroupLastActive; }
+    public void setDecayState(long lastAppliedAt, long groupLastActive) {
+        this.decayLastAppliedAt = lastAppliedAt;
+        this.decayGroupLastActive = groupLastActive;
     }
     public String getGroupName() { return groupName; }
     public void setGroupName(String s) { this.groupName = s; }
