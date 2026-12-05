@@ -158,22 +158,26 @@ public class ReinforcedBlock {
         boolean wasDecaying = isDecaying;
         if (now <= decayStartsAt) {
             isDecaying = false;
-            if (activityBaselineChanged || wasDecaying) saveToDatabase();
-            return;
-        }
-
-        isDecaying = true;
-        hasRepairPenalty = true;
-        long lastAppliedAt = Math.max(decayLastAppliedAt, decayStartsAt);
-        long daysDue = (now - lastAppliedAt) / dayMillis;
-        if (daysDue <= 0) {
-            if (!wasDecaying || activityBaselineChanged) {
+            if (activityBaselineChanged || wasDecaying) {
                 formatHologramName();
                 saveToDatabase();
             }
             return;
         }
 
+        long lastAppliedAt = Math.max(decayLastAppliedAt, decayStartsAt);
+        long daysDue = (now - lastAppliedAt) / dayMillis;
+        if (daysDue <= 0) {
+            if (activityBaselineChanged) {
+                isDecaying = false;
+                formatHologramName();
+                saveToDatabase();
+            }
+            return;
+        }
+
+        isDecaying = true;
+        hasRepairPenalty = true;
         int newHP = breaksLeft;
         for (long day = 0; day < daysDue && newHP > 1; day++) {
             int dailyLoss = Math.max(1, (int) ((long) newHP * decayPercent / 100));
@@ -417,7 +421,7 @@ public class ReinforcedBlock {
         double y = viewer.getLocation().getY() + 1; 
         double cx = this.blockLocation.getBlockX() + 0.5;
         double cz = this.blockLocation.getBlockZ() + 0.5;
-        int r = 50; // The forcefield radius
+        int r = ForcefieldConfig.getRadius();
         
         for (double x = cx - r; x <= cx + r; x += 2) {
             viewer.spawnParticle(org.bukkit.Particle.DUST, x, y, cz - r, 1, dust);

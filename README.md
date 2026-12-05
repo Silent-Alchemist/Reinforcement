@@ -21,8 +21,8 @@ This fork is maintained by **iSilently**. It builds on the original Reinforcemen
 
 ## Requirements
 
-- A Paper server compatible with the plugin's API version (`26.3`).
-- Java 21 or later to build the plugin. At runtime, use the Java version required by your Paper server.
+- Paper 1.21.1 or later. The plugin compiles against the Paper 1.21.1 API and declares API version `1.21`.
+- Java 21 or later to build the plugin. At runtime, use the Java version required by your Paper server (Java 21 for 1.21.x; Java 25 for Paper 26.1-26.3).
 
 To build the plugin from source, run:
 
@@ -139,7 +139,7 @@ reinforcement_blocks:
 | `reinforcement_owner_bypass` | `false` | Lets the owner break their own ungrouped reinforcement without first depleting its HP. |
 | `reinforcement_explosion_strength` | `8` | Maximum reinforcement damage from an explosion; damage decreases with distance from the blast. |
 | `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
-| `reinforcement_decay_grace_days` | `30` | Group inactivity grace period before reinforcement decay starts; `0` removes the grace period. |
+| `reinforcement_decay_grace_days` | `30` | Group inactivity grace period before daily HP loss starts; `0` removes the grace period. |
 | `reinforcement_decay_percent_per_day` | `10` | Percentage of remaining HP lost per full day after the grace period; set to `0` to disable inactivity decay. |
 | `reinforcement_forcefield_block` | `LODESTONE` | Block type that can register as a forcefield. |
 | `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |

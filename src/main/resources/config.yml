@@ -2,7 +2,7 @@ reinforcement_visibility_only_show_to_owner: true # If true, visibility mode wil
 reinforcement_owner_bypass: false # Allows owners of ungrouped blocks to bypass; group members with MOD or higher role can bypass.
 reinforcement_explosion_strength: 8 # How many "breaks" should an explosion incur on the reinforced block? Strength lowers as explosion gets farther. 
 reinforcement_blocks_can_burn: false # Can reinforced blocks burn? If enabled, fire will take the reinforcement level and takes that many times longer to burn.
-reinforcement_decay_grace_days: 30 # Days a group can be inactive before reinforcement decay starts; 0 starts immediately.
+reinforcement_decay_grace_days: 30 # Inactive days before daily HP loss starts; 0 means no grace period.
 reinforcement_decay_percent_per_day: 10 # Percent of remaining HP lost per full day after the grace period; 0 disables inactivity decay.
 reinforcement_forcefield_block: LODESTONE # Block type that can create a forcefield; leave blank to disable forcefields.
 reinforcement_forcefield_material: NETHERITE_INGOT # Configured reinforcement material required for a forcefield; leave blank to disable forcefields.
