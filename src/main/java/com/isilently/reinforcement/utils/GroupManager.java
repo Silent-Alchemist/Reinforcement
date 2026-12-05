@@ -12,7 +12,7 @@ public class GroupManager {
     private static final Set<String> RESERVED_GROUP_NAMES = Set.of(
             "accept", "add", "cancel", "create", "deny", "delete", "gui",
             "help", "invite", "join", "leave", "link", "list", "members",
-            "off", "permissions", "remove", "rename", "settings");
+            "off", "permissions", "remove", "rename", "settings", "invites");
 
     public static Map<String, Group> groups = new HashMap<>();
 

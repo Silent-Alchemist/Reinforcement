@@ -59,6 +59,14 @@ public class ConfigurationYaml {
             config.set(ForcefieldConfig.MATERIAL_KEY, "NETHERITE_INGOT");
             saveDefaults = true;
         }
+        if (!config.contains(ForcefieldConfig.RADIUS_KEY, true)) {
+            config.set(ForcefieldConfig.RADIUS_KEY, ForcefieldConfig.DEFAULT_RADIUS);
+            saveDefaults = true;
+        }
+        if (!config.contains(ForcefieldConfig.MINIMUM_SPACING_KEY, true)) {
+            config.set(ForcefieldConfig.MINIMUM_SPACING_KEY, ForcefieldConfig.DEFAULT_MINIMUM_SPACING);
+            saveDefaults = true;
+        }
         if (saveDefaults) {
             JavaPlugin.getPlugin(ReinforcementPlugin.class).saveConfig();
         }

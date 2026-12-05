@@ -39,6 +39,7 @@ import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.entity.ReinforcedBlock;
 import com.isilently.reinforcement.utils.ConfigurationYaml;
 import com.isilently.reinforcement.utils.ForcefieldConfig;
+import com.isilently.reinforcement.utils.GroupManager;
 import com.isilently.reinforcement.utils.PlayerSettings;
 import com.isilently.reinforcement.utils.Utils;
 
@@ -116,6 +117,15 @@ public class Events implements Listener {
         pendingInvites.remove(playerId);
         pendingInviteExpiries.remove(playerId);
         return null;
+    }
+
+    public static String getActiveInvite(UUID playerId) {
+        String groupName = getPendingInvite(playerId);
+        if (groupName != null && GroupManager.getGroup(groupName) == null) {
+            clearPendingInvite(playerId);
+            return null;
+        }
+        return groupName;
     }
 
     private static void clearPendingInvite(UUID playerId) {
@@ -270,12 +280,10 @@ public class Events implements Listener {
         boolean isForcefieldBlock = ForcefieldConfig.matches(block.getType(), reinforceMaterial);
         if (isForcefieldBlock) {
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
-                if (rb.isLodestone() && rb.getLocation().getWorld().equals(block.getWorld())) {
-                    if (Math.abs(rb.getLocation().getBlockX() - block.getX()) <= 100 && Math.abs(rb.getLocation().getBlockZ() - block.getZ()) <= 100) {
-                        player.sendMessage("§cCannot reinforce: Too close to an existing Lodestone forcefield.");
-                        event.setCancelled(true);
-                        return;
-                    }
+                if (rb.isLodestone() && ForcefieldConfig.overlaps(rb.getLocation(), block.getLocation())) {
+                    player.sendMessage("§cCannot reinforce: Too close to an existing forcefield.");
+                    event.setCancelled(true);
+                    return;
                 }
             }
         }
@@ -361,11 +369,7 @@ public class Events implements Listener {
         for (ReinforcedBlock rb : new HashSet<>(ReinforcedBlock.BlockList.values())) {
             if (!rb.isLodestone()) continue;
             Location lodestoneLocation = rb.getLocation();
-            if (lodestoneLocation == null || !lodestoneLocation.getWorld().equals(loc.getWorld())
-                    || Math.abs(lodestoneLocation.getBlockX() - loc.getBlockX()) > 50
-                    || Math.abs(lodestoneLocation.getBlockZ() - loc.getBlockZ()) > 50) {
-                continue;
-            }
+            if (!ForcefieldConfig.contains(lodestoneLocation, loc)) continue;
 
             rb.processForcefieldUpkeep();
             if (rb.getLocation() != null && !rb.canAccess(playerUUID)) {
@@ -380,11 +384,7 @@ public class Events implements Listener {
         for (ReinforcedBlock rb : new HashSet<>(ReinforcedBlock.BlockList.values())) {
             if (!rb.isLodestone()) continue;
             Location lodestoneLocation = rb.getLocation();
-            if (lodestoneLocation == null || !lodestoneLocation.getWorld().equals(loc.getWorld())
-                    || Math.abs(lodestoneLocation.getBlockX() - loc.getBlockX()) > 50
-                    || Math.abs(lodestoneLocation.getBlockZ() - loc.getBlockZ()) > 50) {
-                continue;
-            }
+            if (!ForcefieldConfig.contains(lodestoneLocation, loc)) continue;
 
             rb.processForcefieldUpkeep();
             if (rb.getLocation() != null) return rb;
@@ -796,9 +796,9 @@ public class Events implements Listener {
             Location to = block.getRelative(event.getDirection()).getLocation();
             
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
-                if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
-                    boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
-                    boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+                if (rb.isLodestone() && rb.getLocation() != null) {
+                    boolean toInField = ForcefieldConfig.contains(rb.getLocation(), to);
+                    boolean fromInField = ForcefieldConfig.contains(rb.getLocation(), from);
                     
                     // If the piston is trying to push a block INTO the forcefield from the outside
                     if (toInField && !fromInField) {
@@ -819,9 +819,9 @@ public class Events implements Listener {
             Location to = block.getLocation(); // The block being pulled
             
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
-                if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
-                    boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
-                    boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+                if (rb.isLodestone() && rb.getLocation() != null) {
+                    boolean toInField = ForcefieldConfig.contains(rb.getLocation(), to);
+                    boolean fromInField = ForcefieldConfig.contains(rb.getLocation(), from);
                     
                     // If the piston is trying to pull a block OUT OF the forcefield to the outside
                     if (toInField && !fromInField) {
@@ -1265,9 +1265,9 @@ public class Events implements Listener {
         Location to = event.getToBlock().getLocation();
         
         for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
-            if (rb.isLodestone() && rb.getLocation().getWorld().equals(to.getWorld())) {
-                boolean toInField = Math.abs(rb.getLocation().getBlockX() - to.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - to.getBlockZ()) <= 50;
-                boolean fromInField = Math.abs(rb.getLocation().getBlockX() - from.getBlockX()) <= 50 && Math.abs(rb.getLocation().getBlockZ() - from.getBlockZ()) <= 50;
+            if (rb.isLodestone() && rb.getLocation() != null) {
+                boolean toInField = ForcefieldConfig.contains(rb.getLocation(), to);
+                boolean fromInField = ForcefieldConfig.contains(rb.getLocation(), from);
                 
                 // If the fluid is trying to cross the border INTO the forcefield from the outside, stop it
                 if (toInField && !fromInField) {

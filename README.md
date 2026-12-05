@@ -37,7 +37,7 @@ The plugin JAR is created in `target/`. Place it in the server's `plugins/` dire
 1. Configure reinforcement tiers in `plugins/Reinforcement/config.yml`.
 2. Hold a configured reinforcement material and run `/re` to enable manual reinforcement mode. Use `/re <group>` to reinforce for a group you belong to; with no group argument, your personal group is used.
 3. Left-click an eligible block to reinforce it. Left-click an already reinforced block with its matching material to add HP, if you have permission.
-4. To reinforce eligible blocks as you build, hold a configured material and run `/ra [group] [cap|max]`. The cap is the maximum number of material units used per placed block; it defaults to one.
+4. To reinforce eligible blocks as you build, hold a configured material and run `/ra [group] [cap┃max]`. The cap is the maximum number of material units used per placed block; it defaults to one.
 5. Use `/rgroup` to manage groups and `/rsettings` to customize holograms.
 
 ## Player commands
@@ -45,17 +45,28 @@ The plugin JAR is created in `target/`. Place it in the server's `plugins/` dire
 | Command | Description |
 | --- | --- |
 | `/re [group]` | Toggle manual reinforcement mode. Defaults to your personal group. |
-| `/ra [group] [cap ┃ max]` | Toggle automatic reinforcement of eligible blocks you place. Requires a configured reinforcement material in your main hand. |
+| `/ra [group] [cap┃max]` | Toggle automatic reinforcement of eligible blocks you place. Requires a configured reinforcement material in your main hand. |
 | `/rlink <group>` | Link a block you own to a group by punching it. Use `/rlink off` to stop linking. |
 | `/rgroup` or `/rgroup gui` | Open the group manager. |
 | `/rgroup create <name>` | Create a group. |
 | `/rgroup add <group> <player>` | Invite an online player to a group. They must accept with `/rgroup join <group>`; invites expire after 10 minutes. |
 | `/rgroup join <group>` / `/rgroup deny <group>` | Accept or decline a pending group invitation. |
+| `/rgroup invites` | Show your pending group invitation and its accept/decline commands. |
 | `/rgroup remove <group> <player\|uuid>` | Remove a lower-ranked member by last-known name or UUID, including when they are offline. |
+| `/rgroup leave <group>` | Leave a group. The primary owner must transfer ownership first. |
 | `/rv` | Toggle nearby reinforcement holograms. By default, visible reinforcements within proximity and line of sight are shown. |
 | `/rv showgroup <group>` | Limit proximity viewing to one group's reinforcements by name or ID. Use `/rv showgroup off` to clear the filter. |
 | `/rsettings` | Open personal hologram settings. |
 | `/re help` | Show the main player command list. |
+
+### Command permissions
+
+| Commands | Permission node | Default access |
+| --- | --- | --- |
+| `/re`, `/ra`, `/rlink`, `/rv`, `/rgroup`, `/rsettings` | None | All players (no permission check) |
+| `/radmin`, `/reinforcement` | `reinforcement.admin` | Server operators (`default: op`) |
+
+Player commands do not currently have individual permission nodes; group-role checks still apply to actions such as inviting or removing members. Server owners can assign or restrict `reinforcement.admin` with a permissions plugin such as LuckPerms.
 
 ### Hologram and proximity settings
 
@@ -90,7 +101,7 @@ Permissions can also be customized for **Everyone**, allowing a group to grant s
 
 ## Lodestone forcefields
 
-A Lodestone reinforced with Netherite becomes a forcefield by default. Both the forcefield block and required reinforcement tier are configurable; the selected tier must also be present in `reinforcement_blocks`. Set either option to an empty string to disable forcefields. Its protected area extends 50 blocks along each horizontal axis (X and Z). Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
+A Lodestone reinforced with Netherite becomes a forcefield by default. The forcefield block, required reinforcement tier, horizontal radius, and minimum spacing are configurable; the selected tier must also be present in `reinforcement_blocks`. Set either the block or tier to an empty string to disable forcefields. The default radius is 50 blocks along each horizontal axis (X and Z). By default, forcefields cannot overlap but may be placed immediately beside each other. Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
 
 Forcefield HP upkeep begins after maturation. By default, upkeep is processed every 6 hours and a full-health field decays to zero over 14 days. Both values are configurable; setting the days-to-zero value to `0` disables upkeep.
 
@@ -128,6 +139,8 @@ reinforcement_blocks:
 | `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
 | `reinforcement_forcefield_block` | `LODESTONE` | Block type that can register as a forcefield. |
 | `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |
+| `reinforcement_forcefield_radius` | `50` | Horizontal protection radius in blocks; values are clamped to `1`-`256`. |
+| `reinforcement_forcefield_minimum_spacing` | `0` | Minimum empty-block gap between forcefield edges; values are clamped to `0`-`512`. `0` prevents overlap while allowing adjacent fields. |
 | `reinforcement_damage_on_break_only` | `false` | If enabled, tool durability is consumed only when the reinforced block is actually broken. |
 | `reinforcement_forcefield_upkeep_interval_hours` | `6` | How often forcefield upkeep is processed. |
 | `reinforcement_forcefield_upkeep_days_to_zero` | `14` | Number of days for a full-health forcefield to decay to zero. Set to `0` to disable upkeep. |

@@ -156,13 +156,9 @@ public class RaCommand implements PluginCommand {
         if (forcefieldLodestone) {
             for (ReinforcedBlock existing : ReinforcedBlock.BlockList.values()) {
                 org.bukkit.Location existingLocation = existing.getLocation();
-                if (!existing.isLodestone() || existingLocation == null
-                        || !existingLocation.getWorld().equals(location.getWorld())) {
-                    continue;
-                }
-                if (Math.abs(existingLocation.getBlockX() - location.getBlockX()) <= 100
-                        && Math.abs(existingLocation.getBlockZ() - location.getBlockZ()) <= 100) {
-                    player.sendMessage("§cCannot create this forcefield: it is too close to an existing Lodestone.");
+                if (existing.isLodestone()
+                        && ForcefieldConfig.overlaps(existingLocation, location)) {
+                    player.sendMessage("§cCannot create this forcefield: it is too close to an existing forcefield.");
                     return;
                 }
             }

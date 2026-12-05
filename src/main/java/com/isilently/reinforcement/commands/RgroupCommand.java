@@ -47,9 +47,25 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             return true;
         }
 
+        if (action.equals("invites")) {
+            if (args.length != 1) {
+                player.sendMessage("§eUsage: /rgroup invites");
+                return true;
+            }
+            String invitedGroup = com.isilently.reinforcement.Events.getActiveInvite(player.getUniqueId());
+            if (invitedGroup == null) {
+                player.sendMessage("§eYou have no active reinforcement group invitations.");
+            } else {
+                player.sendMessage("§aActive invitation: §b" + invitedGroup);
+                player.sendMessage("§7Use §e/rgroup join " + invitedGroup
+                        + " §7to accept or §e/rgroup deny " + invitedGroup + " §7to decline.");
+            }
+            return true;
+        }
+
         // 2. Block any other command from executing without a second argument
         if (args.length < 2) {
-            player.sendMessage("§eUsage: /rgroup <create|add|remove|link> <groupName> [playerName]");
+            sendUsage(player);
             return true;
         }
 
@@ -89,6 +105,34 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
         Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
         if (group == null) {
             player.sendMessage("§cGroup not found.");
+            return true;
+        }
+
+        if (action.equals("leave")) {
+            if (args.length != 2) {
+                player.sendMessage("§eUsage: /rgroup leave <group>");
+                return true;
+            }
+            UUID playerId = player.getUniqueId();
+            if (!group.getMembers().containsKey(playerId)) {
+                player.sendMessage("§cYou are not a member of that group.");
+                return true;
+            }
+            if (group.getOwner().equals(playerId)) {
+                player.sendMessage("§cThe primary owner cannot leave. Transfer primary ownership first.");
+                return true;
+            }
+
+            String oldRole = group.getMembers().get(playerId);
+            group.removeMember(playerId);
+            com.isilently.reinforcement.ReinforcementPlugin plugin =
+                    org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class);
+            if (!plugin.getSqlBridge().saveGroup(group)) {
+                group.addMember(playerId, oldRole);
+                player.sendMessage("§cCould not leave the group because the change could not be saved.");
+                return true;
+            }
+            player.sendMessage("§aYou left reinforcement group '" + group.getName() + "'.");
             return true;
         }
 
@@ -182,7 +226,7 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
     }
 
     private static void sendUsage(Player player) {
-        player.sendMessage("§eUsage: /rgroup <create|add|remove|link> <groupName> [playerName|uuid]");
+        player.sendMessage("§eUsage: /rgroup <gui|invites|create|add|join|deny|remove|leave|link> [group] [playerName|uuid]");
         player.sendMessage("§7Invites require the target to be online; removals support offline members.");
     }
 
@@ -192,18 +236,31 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
         List<String> completions = new ArrayList<>();
         if (args.length == 1) {
             String partial = args[0].toLowerCase();
-            String[] options = {"help", "create", "gui", "add", "remove", "link"};
+            String[] options = {
+                    "help", "create", "gui", "invites", "add", "join", "deny", "remove", "leave", "link"
+            };
             for (String opt : options) {
                 if (opt.startsWith(partial)) completions.add(opt);
             }
-        } else if (args.length == 2 && !args[0].equalsIgnoreCase("create") && !args[0].equalsIgnoreCase("help")) {
-            // Suggest the names of groups the player is in
-            if (sender instanceof Player) {
-                Player player = (Player) sender;
-                String partial = args[1].toLowerCase();
-                for (Group g : GroupManager.getAllGroups()) {
-                    if (g.getOwner().equals(player.getUniqueId()) || g.getMembers().containsKey(player.getUniqueId())) {
-                        if (g.getName().toLowerCase().startsWith(partial)) completions.add(g.getName());
+        } else if (args.length == 2) {
+            if (args[0].equalsIgnoreCase("join") || args[0].equalsIgnoreCase("deny")) {
+                if (sender instanceof Player player) {
+                    String invite = com.isilently.reinforcement.Events.getActiveInvite(player.getUniqueId());
+                    if (invite != null && invite.toLowerCase().startsWith(args[1].toLowerCase())) {
+                        completions.add(invite);
+                    }
+                }
+            } else if (!args[0].equalsIgnoreCase("create")
+                    && !args[0].equalsIgnoreCase("help")
+                    && !args[0].equalsIgnoreCase("invites")) {
+                // Suggest the names of groups the player is in
+                if (sender instanceof Player player) {
+                    String partial = args[1].toLowerCase();
+                    for (Group g : GroupManager.getAllGroups()) {
+                        if (g.getOwner().equals(player.getUniqueId())
+                                || g.getMembers().containsKey(player.getUniqueId())) {
+                            if (g.getName().toLowerCase().startsWith(partial)) completions.add(g.getName());
+                        }
                     }
                 }
             }

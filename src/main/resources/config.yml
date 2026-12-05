@@ -4,6 +4,8 @@ reinforcement_explosion_strength: 8 # How many "breaks" should an explosion incu
 reinforcement_blocks_can_burn: false # Can reinforced blocks burn? If enabled, fire will take the reinforcement level and takes that many times longer to burn.
 reinforcement_forcefield_block: LODESTONE # Block type that can create a forcefield; leave blank to disable forcefields.
 reinforcement_forcefield_material: NETHERITE_INGOT # Configured reinforcement material required for a forcefield; leave blank to disable forcefields.
+reinforcement_forcefield_radius: 50 # Horizontal radius in blocks; allowed range is 1-256.
+reinforcement_forcefield_minimum_spacing: 0 # Empty blocks required between forcefield edges; allowed range is 0-512.
 reinforcement_forcefield_upkeep_interval_hours: 6 # How often reinforced Lodestone forcefields lose upkeep HP.
 reinforcement_forcefield_upkeep_days_to_zero: 14 # Full-health forcefields decay to zero over this many days; set to 0 to disable upkeep.
 reinforcement_blocks: # What block(s) are used to reinforce, how many HP do they contribute per reinforce, and what's the maximum amount of "HP" allowed? Refer to: https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/Material.html
