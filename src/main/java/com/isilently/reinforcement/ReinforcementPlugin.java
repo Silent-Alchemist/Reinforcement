@@ -50,6 +50,7 @@ public class ReinforcementPlugin extends JavaPlugin {
             ReinforceMaterial.entries.add(reinforceMaterial);
         });
 
+        com.isilently.reinforcement.utils.ForcefieldConfig.logConfiguration(this);
         sqlBridge.loadAllGroups();
         sqlBridge.loadAllBlocks();
 

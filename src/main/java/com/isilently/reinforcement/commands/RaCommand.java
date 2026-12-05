@@ -14,6 +14,7 @@ import com.isilently.reinforcement.ReinforceMaterial;
 import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.entity.ReinforcedBlock;
 import com.isilently.reinforcement.utils.GroupManager;
+import com.isilently.reinforcement.utils.ForcefieldConfig;
 
 @CommandInfo(command = "ra", description = "Automatically reinforce newly placed blocks.")
 public class RaCommand implements PluginCommand {
@@ -151,8 +152,7 @@ public class RaCommand implements PluginCommand {
             return;
         }
 
-        boolean forcefieldLodestone = placedType == Material.LODESTONE
-                && mode.material().getMaterial() == Material.NETHERITE_INGOT;
+        boolean forcefieldLodestone = ForcefieldConfig.matches(placedType, mode.material());
         if (forcefieldLodestone) {
             for (ReinforcedBlock existing : ReinforcedBlock.BlockList.values()) {
                 org.bukkit.Location existingLocation = existing.getLocation();

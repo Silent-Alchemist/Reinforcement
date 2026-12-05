@@ -23,6 +23,9 @@ public final class AdminGUI {
     private enum View {
         GROUP_LIST,
         GROUP_DETAIL,
+        MEMBER_EDITOR,
+        OWNER_TRANSFER_CONFIRMATION,
+        MEMBER_REMOVE_CONFIRMATION,
         CLEAR_CONFIRMATION,
         DELETE_CONFIRMATION
     }
@@ -31,15 +34,24 @@ public final class AdminGUI {
         private final View view;
         private final String query;
         private final int page;
+        private final int memberPage;
         private final long groupId;
+        private final UUID memberId;
         private final List<Long> listedGroupIds = new ArrayList<>();
+        private final List<UUID> listedMemberIds = new ArrayList<>();
         private Inventory inventory;
 
         private MenuHolder(View view, String query, int page, long groupId) {
+            this(view, query, page, 0, groupId, null);
+        }
+
+        private MenuHolder(View view, String query, int page, int memberPage, long groupId, UUID memberId) {
             this.view = view;
             this.query = query;
             this.page = page;
+            this.memberPage = memberPage;
             this.groupId = groupId;
+            this.memberId = memberId;
         }
 
         @Override
@@ -89,7 +101,16 @@ public final class AdminGUI {
     }
 
     public static void openGroupDetail(Player player, Group group, String query, int page) {
-        MenuHolder holder = new MenuHolder(View.GROUP_DETAIL, query, page, group.getId());
+        openGroupDetail(player, group, query, page, 0);
+    }
+
+    public static void openGroupDetail(Player player, Group group, String query, int page, int requestedMemberPage) {
+        List<Map.Entry<UUID, String>> members = new ArrayList<>(group.getMembers().entrySet());
+        members.sort(Comparator.comparing(entry -> AdminService.getPlayerName(entry.getKey()),
+                String.CASE_INSENSITIVE_ORDER));
+        int maxMemberPage = Math.max(0, (members.size() - 1) / 35);
+        int memberPage = Math.max(0, Math.min(requestedMemberPage, maxMemberPage));
+        MenuHolder holder = new MenuHolder(View.GROUP_DETAIL, query, page, memberPage, group.getId(), null);
         Inventory inventory = createInventory(holder, 54, "Admin: Manage Group " + group.getId());
 
         long ownerLastLogin = AdminService.getLastLogin(group.getOwner());
@@ -110,22 +131,26 @@ public final class AdminGUI {
                 "§7Reinforcements: §f" + reinforcements,
                 "§7Forcefields: §f" + forcefields));
 
-        List<Map.Entry<UUID, String>> members = new ArrayList<>(group.getMembers().entrySet());
-        members.sort(Comparator.comparing(entry -> AdminService.getPlayerName(entry.getKey()),
-                String.CASE_INSENSITIVE_ORDER));
-        for (int slot = 0; slot < Math.min(36, members.size()); slot++) {
-            Map.Entry<UUID, String> member = members.get(slot);
+        int memberStart = memberPage * 35;
+        int memberEnd = Math.min(memberStart + 35, members.size());
+        for (int index = memberStart; index < memberEnd; index++) {
+            Map.Entry<UUID, String> member = members.get(index);
+            holder.listedMemberIds.add(member.getKey());
             long lastLogin = AdminService.getLastLogin(member.getKey());
-            inventory.setItem(9 + slot, item(Material.PLAYER_HEAD,
+            inventory.setItem(9 + index - memberStart, item(Material.PLAYER_HEAD,
                     "§e" + AdminService.getPlayerName(member.getKey()),
                     "§7Role: §f" + member.getValue(),
-                    "§7Last login: §f" + AdminService.formatLastLogin(lastLogin)));
+                    "§7Last login: §f" + AdminService.formatLastLogin(lastLogin),
+                    "§eClick to manage member"));
         }
-        if (members.size() > 36) {
-            inventory.setItem(44, item(Material.PAPER, "§e+" + (members.size() - 36) + " more member(s)"));
-        }
+        inventory.setItem(44, item(Material.PAPER,
+                "§fMember page " + (memberPage + 1) + "/" + (maxMemberPage + 1),
+                "§7" + members.size() + " group member(s)"));
 
         inventory.setItem(45, item(Material.ARROW, "§eBack to group search"));
+        if (memberPage > 0) inventory.setItem(46, item(Material.ARROW, "§ePrevious member page"));
+        inventory.setItem(47, item(Material.EMERALD, "§aInvite online player",
+                "§7The player must accept the invitation."));
         inventory.setItem(48, item(Material.IRON_PICKAXE, "§eClear group reinforcements",
                 "§7Removes all reinforcement and forcefield records",
                 "§7Keeps the group and physical blocks."));
@@ -135,7 +160,76 @@ public final class AdminGUI {
                 : item(Material.BARRIER, "§cDelete group",
                         "§7Also removes all group reinforcements",
                         "§7Physical blocks will remain."));
+        if (memberPage < maxMemberPage) inventory.setItem(50, item(Material.ARROW, "§eNext member page"));
         inventory.setItem(53, item(Material.BARRIER, "§cClose"));
+        player.openInventory(inventory);
+    }
+
+    private static void openMemberEditor(Player player, Group group, UUID memberId, String query,
+            int groupPage, int memberPage) {
+        String memberName = AdminService.getPlayerName(memberId);
+        String role = group.getMembers().get(memberId);
+        if (role == null) return;
+        boolean primaryOwner = group.getOwner().equals(memberId);
+        Player onlineMember = Bukkit.getPlayer(memberId);
+        MenuHolder holder = new MenuHolder(
+                View.MEMBER_EDITOR, query, groupPage, memberPage, group.getId(), memberId);
+        Inventory inventory = createInventory(holder, 27, "Admin: Edit Group Member");
+        inventory.setItem(4, item(Material.PLAYER_HEAD,
+                "§e" + memberName,
+                "§7Role: §f" + (primaryOwner ? "PRIMARY OWNER" : role),
+                "§7Status: §f" + (onlineMember == null ? "Offline" : "Online"),
+                "§7Last login: §f" + AdminService.formatLastLogin(AdminService.getLastLogin(memberId))));
+
+        String[] roles = {"OWNER", "ADMIN", "MOD", "MEMBER"};
+        int[] roleSlots = {10, 12, 14, 16};
+        for (int index = 0; index < roles.length; index++) {
+            String candidateRole = roles[index];
+            boolean selected = candidateRole.equalsIgnoreCase(role);
+            inventory.setItem(roleSlots[index], item(
+                    primaryOwner ? Material.BARRIER : selected ? Material.LIME_DYE : Material.RED_DYE,
+                    primaryOwner ? "§cPrimary owner" : "§eSet role: " + candidateRole,
+                    primaryOwner ? "§7Transfer primary ownership first."
+                            : selected ? "§aCurrent role" : "§7Click to assign this role."));
+        }
+
+        inventory.setItem(20, primaryOwner
+                ? item(Material.BARRIER, "§cAlready primary owner")
+                : item(Material.GOLD_INGOT, "§eTransfer primary ownership",
+                        "§7The current primary owner becomes an Admin."));
+        inventory.setItem(22, primaryOwner
+                ? item(Material.BARRIER, "§cCannot remove primary owner",
+                        "§7Transfer ownership before removing them.")
+                : item(Material.RED_DYE, "§cRemove from group",
+                        "§7Works for online and offline members."));
+        inventory.setItem(26, item(Material.ARROW, "§eBack to group"));
+        player.openInventory(inventory);
+    }
+
+    private static void openOwnerTransferConfirmation(Player player, Group group, UUID memberId,
+            String query, int groupPage, int memberPage) {
+        MenuHolder holder = new MenuHolder(
+                View.OWNER_TRANSFER_CONFIRMATION, query, groupPage, memberPage, group.getId(), memberId);
+        Inventory inventory = createInventory(holder, 27, "Confirm Primary Owner Change");
+        inventory.setItem(4, item(Material.BOOK,
+                "§eTransfer primary ownership?",
+                "§7New owner: §f" + AdminService.getPlayerName(memberId),
+                "§7The current primary owner will become an Admin."));
+        inventory.setItem(11, item(Material.LIME_DYE, "§aConfirm transfer"));
+        inventory.setItem(15, item(Material.RED_DYE, "§cCancel"));
+        player.openInventory(inventory);
+    }
+
+    private static void openMemberRemovalConfirmation(Player player, Group group, UUID memberId,
+            String query, int groupPage, int memberPage) {
+        MenuHolder holder = new MenuHolder(
+                View.MEMBER_REMOVE_CONFIRMATION, query, groupPage, memberPage, group.getId(), memberId);
+        Inventory inventory = createInventory(holder, 27, "Confirm Member Removal");
+        inventory.setItem(4, item(Material.BOOK,
+                "§cRemove " + AdminService.getPlayerName(memberId) + "?",
+                "§7This also works if the member is offline."));
+        inventory.setItem(11, item(Material.LIME_DYE, "§aConfirm removal"));
+        inventory.setItem(15, item(Material.RED_DYE, "§cCancel"));
         player.openInventory(inventory);
     }
 
@@ -223,17 +317,108 @@ public final class AdminGUI {
             return true;
         }
 
+        if (holder.view == View.MEMBER_EDITOR) {
+            UUID memberId = holder.memberId;
+            if (memberId == null || !group.getMembers().containsKey(memberId)) {
+                player.sendMessage("§cThat member is no longer in the group.");
+                openGroupDetail(player, group, holder.query, holder.page, holder.memberPage);
+                return true;
+            }
+            if (slot == 26) {
+                openGroupDetail(player, group, holder.query, holder.page, holder.memberPage);
+                return true;
+            }
+
+            String newRole = switch (slot) {
+                case 10 -> "OWNER";
+                case 12 -> "ADMIN";
+                case 14 -> "MOD";
+                case 16 -> "MEMBER";
+                default -> null;
+            };
+            if (newRole != null) {
+                if (AdminService.setMemberRole(group, memberId, newRole, player.getName())) {
+                    player.sendMessage("§aUpdated " + AdminService.getPlayerName(memberId)
+                            + "'s group role to " + newRole + ".");
+                    openMemberEditor(player, group, memberId, holder.query, holder.page, holder.memberPage);
+                } else {
+                    player.sendMessage("§cCould not change that member's role. The primary owner cannot be edited here.");
+                }
+            } else if (slot == 20 && !group.getOwner().equals(memberId)) {
+                openOwnerTransferConfirmation(
+                        player, group, memberId, holder.query, holder.page, holder.memberPage);
+            } else if (slot == 22 && !group.getOwner().equals(memberId)) {
+                openMemberRemovalConfirmation(
+                        player, group, memberId, holder.query, holder.page, holder.memberPage);
+            }
+            return true;
+        }
+
+        if (holder.view == View.OWNER_TRANSFER_CONFIRMATION) {
+            if (slot == 11) {
+                UUID memberId = holder.memberId;
+                if (memberId != null
+                        && AdminService.transferPrimaryOwner(group, memberId, player.getName())) {
+                    player.sendMessage("§aPrimary ownership transferred to "
+                            + AdminService.getPlayerName(memberId) + ".");
+                    openGroupDetail(player, group, holder.query, holder.page, holder.memberPage);
+                } else {
+                    player.sendMessage("§cCould not transfer ownership. Check membership and personal-group naming conflicts.");
+                }
+            } else if (slot == 15 && holder.memberId != null) {
+                openMemberEditor(player, group, holder.memberId,
+                        holder.query, holder.page, holder.memberPage);
+            }
+            return true;
+        }
+
+        if (holder.view == View.MEMBER_REMOVE_CONFIRMATION) {
+            UUID memberId = holder.memberId;
+            if (slot == 11 && memberId != null) {
+                if (AdminService.removeGroupMember(group, memberId, player.getName())) {
+                    String memberName = AdminService.getPlayerName(memberId);
+                    Player onlineMember = Bukkit.getPlayer(memberId);
+                    if (onlineMember != null) {
+                        onlineMember.sendMessage("§cYou were removed from reinforcement group '"
+                                + group.getName() + "'.");
+                    }
+                    player.sendMessage("§aRemoved " + memberName + " from " + group.getName() + ".");
+                    openGroupDetail(player, group, holder.query, holder.page, holder.memberPage);
+                } else {
+                    player.sendMessage("§cCould not remove that member. The primary owner must be transferred first.");
+                }
+            } else if (slot == 15) {
+                openMemberEditor(player, group, memberId, holder.query, holder.page, holder.memberPage);
+            }
+            return true;
+        }
+
         if (holder.view == View.GROUP_DETAIL) {
             if (slot == 45) {
                 openGroupList(player, holder.query, holder.page);
+            } else if (slot == 46 && holder.memberPage > 0) {
+                openGroupDetail(player, group, holder.query, holder.page, holder.memberPage - 1);
+            } else if (slot == 47) {
+                player.closeInventory();
+                com.isilently.reinforcement.Events.pendingGroupAdd.put(player.getUniqueId(), group.getName());
+                player.sendMessage("§aType the online player's exact name to invite them to "
+                        + group.getName() + ":");
             } else if (slot == 48) {
                 openClearConfirmation(player, group, holder.query, holder.page);
             } else if (slot == 49 && AdminService.isPersonalGroup(group)) {
                 player.sendMessage("§cPersonal groups cannot be deleted. Clear their reinforcements instead.");
             } else if (slot == 49) {
                 openDeleteConfirmation(player, group, holder.query, holder.page);
+            } else if (slot == 50) {
+                openGroupDetail(player, group, holder.query, holder.page, holder.memberPage + 1);
             } else if (slot == 53) {
                 player.closeInventory();
+            } else if (slot >= 9 && slot <= 43) {
+                int memberIndex = slot - 9;
+                if (memberIndex < holder.listedMemberIds.size()) {
+                    openMemberEditor(player, group, holder.listedMemberIds.get(memberIndex),
+                            holder.query, holder.page, holder.memberPage);
+                }
             }
             return true;
         }
@@ -260,7 +445,7 @@ public final class AdminGUI {
                 }
             }
         } else if (slot == 15) {
-            openGroupDetail(player, group, holder.query, holder.page);
+            openGroupDetail(player, group, holder.query, holder.page, holder.memberPage);
         }
         return true;
     }

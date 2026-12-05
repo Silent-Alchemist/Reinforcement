@@ -20,6 +20,7 @@ import org.bukkit.util.Vector;
 
 import com.isilently.reinforcement.ReinforceMaterial;
 import com.isilently.reinforcement.utils.ConfigurationYaml;
+import com.isilently.reinforcement.utils.ForcefieldConfig;
 import com.isilently.reinforcement.utils.PlayerSettings;
 import com.isilently.reinforcement.utils.Utils;
 
@@ -161,7 +162,7 @@ public class ReinforcedBlock {
     }
 
     public void processForcefieldUpkeep() {
-        if (!isLodestone || destroyed || blockLocation == null) return;
+        if (!isLodestone || !ForcefieldConfig.isEnabled() || destroyed || blockLocation == null) return;
 
         long now = System.currentTimeMillis();
         int intervalHours = Math.max(1,

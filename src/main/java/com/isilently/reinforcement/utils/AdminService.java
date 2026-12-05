@@ -55,13 +55,99 @@ public final class AdminService {
     public static int countGroupForcefields(Group group) {
         int count = 0;
         for (ReinforcedBlock block : ReinforcedBlock.BlockList.values()) {
-            if (block.isLodestone() && group.getName().equalsIgnoreCase(block.getGroupName())) count++;
+            if (ForcefieldConfig.isEnabled() && block.isLodestone()
+                    && group.getName().equalsIgnoreCase(block.getGroupName())) count++;
         }
         return count;
     }
 
     public static boolean isPersonalGroup(Group group) {
         return group.getName().startsWith("@");
+    }
+
+    public static boolean setMemberRole(Group group, UUID memberId, String role, String actor) {
+        String oldRole = group.getMembers().get(memberId);
+        String normalizedRole = role.toUpperCase(java.util.Locale.ROOT);
+        if (oldRole == null || group.getOwner().equals(memberId)
+                || !List.of("OWNER", "ADMIN", "MOD", "MEMBER").contains(normalizedRole)) {
+            return false;
+        }
+
+        group.addMember(memberId, normalizedRole);
+        if (!getPlugin().getSqlBridge().saveGroup(group)) {
+            group.addMember(memberId, oldRole);
+            return false;
+        }
+        getPlugin().getLogger().info("Admin " + actor + " set " + getPlayerName(memberId)
+                + " to " + normalizedRole + " in group ID:" + group.getId() + " (" + group.getName() + ").");
+        return true;
+    }
+
+    public static boolean removeGroupMember(Group group, UUID memberId, String actor) {
+        String oldRole = group.getMembers().get(memberId);
+        if (oldRole == null || group.getOwner().equals(memberId)) return false;
+
+        group.removeMember(memberId);
+        if (!getPlugin().getSqlBridge().saveGroup(group)) {
+            group.addMember(memberId, oldRole);
+            return false;
+        }
+        getPlugin().getLogger().info("Admin " + actor + " removed " + getPlayerName(memberId)
+                + " from group ID:" + group.getId() + " (" + group.getName() + ").");
+        return true;
+    }
+
+    public static boolean transferPrimaryOwner(Group group, UUID newOwnerId, String actor) {
+        UUID oldOwnerId = group.getOwner();
+        if (oldOwnerId.equals(newOwnerId) || !group.getMembers().containsKey(newOwnerId)) return false;
+
+        String oldOwnerRole = group.getMembers().get(oldOwnerId);
+        String newOwnerRole = group.getMembers().get(newOwnerId);
+        String oldName = group.getName();
+        String newName = oldName;
+        if (isPersonalGroup(group)) {
+            String newOwnerName = Bukkit.getOfflinePlayer(newOwnerId).getName();
+            if (newOwnerName == null) return false;
+            newName = "@" + newOwnerName;
+            Group nameCollision = GroupManager.getGroup(newName);
+            if (nameCollision != null && nameCollision != group) return false;
+            if (!renameGroupReferences(group, oldName, newName)) return false;
+        }
+
+        group.setOwner(newOwnerId);
+        group.addMember(newOwnerId, "OWNER");
+        group.addMember(oldOwnerId, "ADMIN");
+        if (!getPlugin().getSqlBridge().saveGroup(group)) {
+            group.setOwner(oldOwnerId);
+            restoreRole(group, oldOwnerId, oldOwnerRole);
+            restoreRole(group, newOwnerId, newOwnerRole);
+            if (!oldName.equals(newName)) renameGroupReferences(group, newName, oldName);
+            return false;
+        }
+
+        getPlugin().getLogger().info("Admin " + actor + " transferred primary ownership of group ID:"
+                + group.getId() + " (" + group.getName() + ") to " + getPlayerName(newOwnerId) + ".");
+        return true;
+    }
+
+    private static void restoreRole(Group group, UUID memberId, String role) {
+        if (role == null) {
+            group.removeMember(memberId);
+        } else {
+            group.addMember(memberId, role);
+        }
+    }
+
+    private static boolean renameGroupReferences(Group group, String oldName, String newName) {
+        if (!getPlugin().getSqlBridge().renameGroup(oldName, newName)) return false;
+        GroupManager.renameGroupInMemory(oldName, newName);
+        for (ReinforcedBlock block : ReinforcedBlock.BlockList.values()) {
+            if (oldName.equalsIgnoreCase(block.getGroupName())) {
+                block.setGroupName(newName);
+                block.formatHologramName();
+            }
+        }
+        return true;
     }
 
     public static long getLastLogin(UUID playerId) {

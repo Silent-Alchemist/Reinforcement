@@ -2,12 +2,25 @@ package com.isilently.reinforcement.utils;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.Locale;
 
 import com.isilently.reinforcement.entity.Group;
 
 public class GroupManager {
+    private static final Set<String> RESERVED_GROUP_NAMES = Set.of(
+            "accept", "add", "cancel", "create", "deny", "delete", "gui",
+            "help", "invite", "join", "leave", "link", "list", "members",
+            "off", "permissions", "remove", "rename", "settings");
+
     public static Map<String, Group> groups = new HashMap<>();
+
+    public static boolean isValidGroupName(String name) {
+        if (name == null || name.isBlank() || name.startsWith("@")) return false;
+        if (name.chars().anyMatch(Character::isWhitespace)) return false;
+        return !RESERVED_GROUP_NAMES.contains(name.toLowerCase(Locale.ROOT));
+    }
 
     public static Group createGroup(String name, UUID owner) {
         String key = name.toLowerCase();

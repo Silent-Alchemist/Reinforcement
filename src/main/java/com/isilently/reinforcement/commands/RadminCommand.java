@@ -19,6 +19,7 @@ import org.bukkit.entity.Player;
 import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.entity.ReinforcedBlock;
 import com.isilently.reinforcement.utils.AdminService;
+import com.isilently.reinforcement.utils.ForcefieldConfig;
 import com.isilently.reinforcement.utils.GroupManager;
 
 @CommandInfo(command = "radmin", description = "Server administrator reinforcement management",
@@ -190,6 +191,10 @@ public class RadminCommand implements PluginCommand, TabCompleter {
     }
 
     private static void listForcefields(CommandSender sender, String query) {
+        if (!ForcefieldConfig.isEnabled()) {
+            sender.sendMessage("§eForcefields are disabled by configuration.");
+            return;
+        }
         String normalizedQuery = query.toLowerCase();
         int shown = 0;
         sender.sendMessage("§8--- §bActive reinforcement forcefields §8---");

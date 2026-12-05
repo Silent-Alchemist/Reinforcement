@@ -45,12 +45,13 @@ The plugin JAR is created in `target/`. Place it in the server's `plugins/` dire
 | Command | Description |
 | --- | --- |
 | `/re [group]` | Toggle manual reinforcement mode. Defaults to your personal group. |
-| `/ra [group] [cap|max]` | Toggle automatic reinforcement of eligible blocks you place. Requires a configured reinforcement material in your main hand. |
+| `/ra [group] [cap ┃ max]` | Toggle automatic reinforcement of eligible blocks you place. Requires a configured reinforcement material in your main hand. |
 | `/rlink <group>` | Link a block you own to a group by punching it. Use `/rlink off` to stop linking. |
 | `/rgroup` or `/rgroup gui` | Open the group manager. |
 | `/rgroup create <name>` | Create a group. |
-| `/rgroup add <group> <player>` | Add an online player to a group, subject to your role. |
-| `/rgroup remove <group> <player>` | Remove an online player, subject to your role. |
+| `/rgroup add <group> <player>` | Invite an online player to a group. They must accept with `/rgroup join <group>`; invites expire after 10 minutes. |
+| `/rgroup join <group>` / `/rgroup deny <group>` | Accept or decline a pending group invitation. |
+| `/rgroup remove <group> <player\|uuid>` | Remove a lower-ranked member by last-known name or UUID, including when they are offline. |
 | `/rv` | Toggle nearby reinforcement holograms. By default, visible reinforcements within proximity and line of sight are shown. |
 | `/rv showgroup <group>` | Limit proximity viewing to one group's reinforcements by name or ID. Use `/rv showgroup off` to clear the filter. |
 | `/rsettings` | Open personal hologram settings. |
@@ -67,11 +68,17 @@ By default, holograms show only the current HP value. Use `/rsettings` to indepe
 
 Current HP is always shown when the block's HP is displayed. Settings are saved per player. Group filtering is also saved per player and can be set by group name or ID with `/rv showgroup <group>`.
 
-These display preferences apply to proximity viewing, stick inspection, and the holograms shown when interacting with reinforced blocks. Manual and automatic reinforcement feedback continues to show detailed HP information. Maturing blocks retain their maturation indicator.
+These display preferences apply to proximity viewing, stick inspection, and holograms shown when inspecting blocks that do not belong to you. Manual and automatic reinforcement feedback (`/re` and `/ra`) continues to show detailed HP information. Maturing blocks retain their maturation indicator.
 
 ## Groups and permissions
 
-Groups have a primary owner, owners, admins, moderators, and members. The group GUI lets authorized owners manage members, roles, and permission overrides. Permissions cover:
+Groups have a primary owner, owners, admins, moderators, and members. Group invitations require the target to be online and accepted by that player. A player can send up to 10 invitations per rolling minute; server admins are exempt. Existing pending invitations cannot be overwritten and expire after 10 minutes.
+
+Group Admins and Owners can remove lower-ranked members by name or UUID even when they are offline. The group GUI lets authorized owners manage members, roles, and permission overrides. Group names cannot contain spaces, start with `@`, or use reserved command words such as `gui`, `add`, `remove`, `create`, `join`, and `settings`.
+
+Server admins can use `/radmin` to search groups, inspect and paginate group/member lists, invite online players, change member roles, transfer primary ownership, remove online or offline members, clear reinforcement records, or delete non-personal groups. The group list already supports previous/next-page navigation; member lists are paginated as well.
+
+Permissions cover:
 
 - Breaking or bypassing reinforcement
 - Adding or repairing reinforcement
@@ -83,7 +90,7 @@ Permissions can also be customized for **Everyone**, allowing a group to grant s
 
 ## Lodestone forcefields
 
-A Lodestone reinforced with Netherite becomes a forcefield. Its protected area extends 50 blocks along each horizontal axis (X and Z). Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
+A Lodestone reinforced with Netherite becomes a forcefield by default. Both the forcefield block and required reinforcement tier are configurable; the selected tier must also be present in `reinforcement_blocks`. Set either option to an empty string to disable forcefields. Its protected area extends 50 blocks along each horizontal axis (X and Z). Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
 
 Forcefield HP upkeep begins after maturation. By default, upkeep is processed every 6 hours and a full-health field decays to zero over 14 days. Both values are configurable; setting the days-to-zero value to `0` disables upkeep.
 
@@ -119,6 +126,8 @@ reinforcement_blocks:
 | `reinforcement_owner_bypass` | `false` | Lets the owner break their own ungrouped reinforcement without first depleting its HP. |
 | `reinforcement_explosion_strength` | `8` | Maximum reinforcement damage from an explosion; damage decreases with distance from the blast. |
 | `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
+| `reinforcement_forcefield_block` | `LODESTONE` | Block type that can register as a forcefield. |
+| `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |
 | `reinforcement_damage_on_break_only` | `false` | If enabled, tool durability is consumed only when the reinforced block is actually broken. |
 | `reinforcement_forcefield_upkeep_interval_hours` | `6` | How often forcefield upkeep is processed. |
 | `reinforcement_forcefield_upkeep_days_to_zero` | `14` | Number of days for a full-health forcefield to decay to zero. Set to `0` to disable upkeep. |

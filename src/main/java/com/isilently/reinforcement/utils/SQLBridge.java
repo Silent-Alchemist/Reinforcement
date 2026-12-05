@@ -155,28 +155,33 @@ public class SQLBridge {
 
     // --- GROUP QUERIES ---
 
-    public void saveGroup(Group group) {
+    public boolean saveGroup(Group group) {
         String sql = "INSERT INTO groups (GroupName, OwnerUUID, LastActive, PublicInteract, PublicContainer, PublicRedstone) " +
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(GroupName) DO UPDATE SET " +
                 "OwnerUUID = excluded.OwnerUUID, LastActive = excluded.LastActive, " +
                 "PublicInteract = excluded.PublicInteract, PublicContainer = excluded.PublicContainer, " +
                 "PublicRedstone = excluded.PublicRedstone";
-        try (PreparedStatement pstmt = con.prepareStatement(sql)) {
-            pstmt.setString(1, group.getName());
-            pstmt.setString(2, group.getOwner().toString());
-            pstmt.setLong(3, group.getLastActive());
-            pstmt.setBoolean(4, group.isPublicInteract());
-            pstmt.setBoolean(5, group.isPublicContainer());
-            pstmt.setBoolean(6, group.isPublicRedstone());
-            pstmt.executeUpdate();
-            group.setId(ensureGroupId(group.getName()));
-            
-            // Re-sync members
+        boolean previousAutoCommit = true;
+        try {
+            previousAutoCommit = con.getAutoCommit();
+            con.setAutoCommit(false);
+            long groupId;
+            try (PreparedStatement pstmt = con.prepareStatement(sql)) {
+                pstmt.setString(1, group.getName());
+                pstmt.setString(2, group.getOwner().toString());
+                pstmt.setLong(3, group.getLastActive());
+                pstmt.setBoolean(4, group.isPublicInteract());
+                pstmt.setBoolean(5, group.isPublicContainer());
+                pstmt.setBoolean(6, group.isPublicRedstone());
+                pstmt.executeUpdate();
+                groupId = ensureGroupId(group.getName());
+            }
+
             try (PreparedStatement del = con.prepareStatement("DELETE FROM group_members WHERE GroupName = ?")) {
                 del.setString(1, group.getName());
                 del.executeUpdate();
             }
-            
+
             String memSql = "INSERT INTO group_members (GroupName, PlayerUUID, Role) VALUES (?, ?, ?)";
             try (PreparedStatement memStmt = con.prepareStatement(memSql)) {
                 for (java.util.Map.Entry<UUID, String> entry : group.getMembers().entrySet()) {
@@ -208,8 +213,24 @@ public class SQLBridge {
                 }
                 permissionStmt.executeBatch();
             }
+
+            con.commit();
+            group.setId(groupId);
+            return true;
         } catch (SQLException e) {
+            try {
+                con.rollback();
+            } catch (SQLException rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
             plugin.getLogger().log(Level.SEVERE, "Failed to save group: " + group.getName(), e);
+            return false;
+        } finally {
+            try {
+                con.setAutoCommit(previousAutoCommit);
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to restore SQLite state after saving group.", e);
+            }
         }
     }
 
@@ -328,7 +349,7 @@ public class SQLBridge {
         }
     }
 
-    public void renameGroup(String oldName, String newName) {
+    public boolean renameGroup(String oldName, String newName) {
         boolean previousAutoCommit = true;
         try {
             previousAutoCommit = con.getAutoCommit();
@@ -342,13 +363,17 @@ public class SQLBridge {
                  PreparedStatement p4 = con.prepareStatement("UPDATE group_permissions SET GroupName = ? WHERE GroupName = ?");
                  PreparedStatement p5 = con.prepareStatement("UPDATE group_admin_ids SET GroupName = ? WHERE GroupName = ?")) {
                 
-                p1.setString(1, newName); p1.setString(2, oldName); p1.executeUpdate();
+                p1.setString(1, newName); p1.setString(2, oldName);
+                if (p1.executeUpdate() != 1) {
+                    throw new SQLException("No group matched the old name.");
+                }
                 p2.setString(1, newName); p2.setString(2, oldName); p2.executeUpdate();
                 p3.setString(1, newName); p3.setString(2, oldName); p3.executeUpdate();
                 p4.setString(1, newName); p4.setString(2, oldName); p4.executeUpdate();
                 p5.setString(1, newName); p5.setString(2, oldName); p5.executeUpdate();
             }
             con.commit();
+            return true;
         } catch (SQLException e) {
             try {
                 con.rollback();
@@ -356,6 +381,7 @@ public class SQLBridge {
                 e.addSuppressed(rollbackError);
             }
             plugin.getLogger().log(Level.SEVERE, "Failed to rename group in database!", e);
+            return false;
         } finally {
             try {
                 con.setAutoCommit(previousAutoCommit);
@@ -589,8 +615,7 @@ public class SQLBridge {
                     rb.setHasRepairPenalty(rs.getBoolean("HasRepairPenalty"));
                     boolean isLodestone = rs.getBoolean("IsLodestone");
                     boolean legacyLodestone = !isLodestone
-                            && rMat.getMaterial() == org.bukkit.Material.NETHERITE_INGOT
-                            && loc.getBlock().getType() == org.bukkit.Material.LODESTONE;
+                            && ForcefieldConfig.matches(loc.getBlock().getType(), rMat);
                     if (legacyLodestone) {
                         isLodestone = true;
                     }

@@ -51,6 +51,14 @@ public class ConfigurationYaml {
             config.set("reinforcement_forcefield_upkeep_days_to_zero", 14);
             saveDefaults = true;
         }
+        if (!config.contains(ForcefieldConfig.BLOCK_KEY, true)) {
+            config.set(ForcefieldConfig.BLOCK_KEY, "LODESTONE");
+            saveDefaults = true;
+        }
+        if (!config.contains(ForcefieldConfig.MATERIAL_KEY, true)) {
+            config.set(ForcefieldConfig.MATERIAL_KEY, "NETHERITE_INGOT");
+            saveDefaults = true;
+        }
         if (saveDefaults) {
             JavaPlugin.getPlugin(ReinforcementPlugin.class).saveConfig();
         }
