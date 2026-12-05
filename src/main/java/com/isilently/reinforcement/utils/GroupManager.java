@@ -23,11 +23,20 @@ public class GroupManager {
         return groups.get(name.toLowerCase());
     }
 
+    public static Group getGroupById(long id) {
+        if (id <= 0) return null;
+        for (Group group : groups.values()) {
+            if (group.getId() == id) return group;
+        }
+        return null;
+    }
+
     public static java.util.Collection<Group> getAllGroups() {
         return groups.values();
     }
 
     public static void deleteGroup(String name) {
+        if (name == null || name.startsWith("@")) return;
         groups.remove(name.toLowerCase());
     }
 

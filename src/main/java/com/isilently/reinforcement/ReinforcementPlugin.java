@@ -54,6 +54,14 @@ public class ReinforcementPlugin extends JavaPlugin {
         sqlBridge.loadAllBlocks();
 
         getServer().getPluginManager().registerEvents(new Events(), this);
+        int upkeepIntervalHours = ConfigurationYaml.getInt("reinforcement_forcefield_upkeep_interval_hours", 6);
+        long upkeepPeriodTicks = Math.max(1, upkeepIntervalHours) * 60L * 60L * 20L;
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            for (com.isilently.reinforcement.entity.ReinforcedBlock block
+                    : new ArrayList<>(com.isilently.reinforcement.entity.ReinforcedBlock.BlockList.values())) {
+                block.processForcefieldUpkeep();
+            }
+        }, upkeepPeriodTicks, upkeepPeriodTicks);
 
         // Run the auto-loader for the other commands
         autoRegisterCommands();
@@ -98,6 +106,8 @@ public class ReinforcementPlugin extends JavaPlugin {
                 sqlBridge.saveGroup(group);
             }
             
+            com.isilently.reinforcement.entity.Hologram.destroyAll();
+
             // 3. Cleanly close the database connection
             try {
                 if (sqlBridge.getConnection() != null && !sqlBridge.getConnection().isClosed()) {

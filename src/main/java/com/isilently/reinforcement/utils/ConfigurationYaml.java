@@ -42,6 +42,18 @@ public class ConfigurationYaml {
         }
 
         FileConfiguration config = JavaPlugin.getPlugin(ReinforcementPlugin.class).getConfig();
+        boolean saveDefaults = false;
+        if (!config.contains("reinforcement_forcefield_upkeep_interval_hours", true)) {
+            config.set("reinforcement_forcefield_upkeep_interval_hours", 6);
+            saveDefaults = true;
+        }
+        if (!config.contains("reinforcement_forcefield_upkeep_days_to_zero", true)) {
+            config.set("reinforcement_forcefield_upkeep_days_to_zero", 14);
+            saveDefaults = true;
+        }
+        if (saveDefaults) {
+            JavaPlugin.getPlugin(ReinforcementPlugin.class).saveConfig();
+        }
         for(String item : config.getKeys(false)) {
             if(config.getString(item) != null)
                 configValues.put(item, config.get(item));
@@ -56,8 +68,18 @@ public class ConfigurationYaml {
         return (int)configValues.get(key);
     }
 
+    public static int getInt(String key, int defaultValue) {
+        Object value = configValues.get(key);
+        return value instanceof Number number ? number.intValue() : defaultValue;
+    }
+
     public static boolean getBoolean(String key) {
         return (boolean)configValues.get(key);
+    }
+
+    public static boolean getBoolean(String key, boolean defaultValue) {
+        Object value = configValues.get(key);
+        return value instanceof Boolean booleanValue ? booleanValue : defaultValue;
     }
 
     public static ArrayList<?> getList(String key) {

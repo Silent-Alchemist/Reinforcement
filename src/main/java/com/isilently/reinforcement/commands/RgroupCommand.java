@@ -65,6 +65,9 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             if (newGroup == null) {
                 player.sendMessage("§cGroup name already exists.");
             } else {
+                com.isilently.reinforcement.ReinforcementPlugin plugin =
+                        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class);
+                plugin.getSqlBridge().saveGroup(newGroup);
                 player.sendMessage("§aGroup '" + groupName + "' created successfully!");
             }
             return true;
@@ -98,12 +101,6 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             return true;
         }
         
-        // Ensure standard group ownership checks apply to add/remove
-        if (!group.getOwner().equals(player.getUniqueId()) && !player.hasPermission("reinforcement.admin")) {
-            player.sendMessage("§cYou do not own this group.");
-            return true;
-        }
-
         if (args.length >= 3) {
             String targetName = args[2];
             Player target = Bukkit.getPlayerExact(targetName);
@@ -114,12 +111,39 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             }
 
             if (action.equals("add")) {
+                int actorWeight = player.hasPermission("reinforcement.admin")
+                        ? 5 : group.getRoleWeight(player.getUniqueId());
+                if (actorWeight < 3) {
+                    player.sendMessage("§cYou must be an Admin or higher to add members.");
+                    return true;
+                }
+                if (group.getMembers().containsKey(target.getUniqueId())) {
+                    player.sendMessage("§cThat player is already a member of the group.");
+                    return true;
+                }
                 group.addMember(target.getUniqueId());
+                com.isilently.reinforcement.ReinforcementPlugin plugin =
+                        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class);
+                plugin.getSqlBridge().saveGroup(group);
                 player.sendMessage("§aAdded " + target.getName() + " to group.");
             } else if (action.equals("remove")) {
+                int actorWeight = player.hasPermission("reinforcement.admin")
+                        ? 5 : group.getRoleWeight(player.getUniqueId());
+                if (!group.getMembers().containsKey(target.getUniqueId())
+                        || actorWeight < 3 || actorWeight <= group.getRoleWeight(target.getUniqueId())) {
+                    player.sendMessage("§cYou can only remove members with a lower rank.");
+                    return true;
+                }
                 group.removeMember(target.getUniqueId());
+                com.isilently.reinforcement.ReinforcementPlugin plugin =
+                        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class);
+                plugin.getSqlBridge().saveGroup(group);
                 player.sendMessage("§cRemoved " + target.getName() + " from group.");
+            } else {
+                player.sendMessage("§eUsage: /rgroup <create|add|remove|link> <groupName> [playerName]");
             }
+        } else {
+            player.sendMessage("§eUsage: /rgroup <create|add|remove|link> <groupName> [playerName]");
         }
 
         return true;

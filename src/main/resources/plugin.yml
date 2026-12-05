@@ -5,12 +5,23 @@ api-version: '26.3'
 commands:
   re:
     description: Toggle reinforcement mode.
+  ra:
+    description: Automatically reinforce blocks as you build.
   rlink:
     description: Link a block to a group.
   rv:
     description: Toggle proximity holograms.
+  rsettings:
+    description: Configure personal reinforcement hologram settings.
   rgroup:
     description: Manage reinforcement groups.
   reinforcement:
     description: Reinforcement admin management
-    permission: Reinforced.admin
+    permission: reinforcement.admin
+  radmin:
+    description: Server administrator reinforcement management
+    permission: reinforcement.admin
+permissions:
+  reinforcement.admin:
+    description: Manage reinforcement groups and reinforcement records.
+    default: op

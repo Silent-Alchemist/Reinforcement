@@ -2,7 +2,9 @@ package com.isilently.reinforcement.entity;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -22,11 +24,15 @@ import com.isilently.reinforcement.ReinforcementPlugin;
 public class Hologram {
 
     protected static List<Hologram> holograms = new ArrayList<>();
+    private static final Set<UUID> hologramEntityIds = new HashSet<>();
 
     ArmorStand item;
-    ArmorStand indicator;
+    private final java.util.Map<UUID, ArmorStand> indicators = new java.util.HashMap<>();
+    private final Map<UUID, Integer> viewerFormats = new HashMap<>();
     Location origin;
     Material lastHeadMaterial;
+    private Map<Integer, String> textVariants = new HashMap<>();
+    private boolean refreshOnNextShow;
     // FIX: Lowered the base so items sit directly in the center of the block
     Vector originOffset = new Vector(0, -0.2f, 0);
     
@@ -35,7 +41,7 @@ public class Hologram {
     
     int hideTimer;
     int doneHideTimer;
-    int delayHideTimer;
+    private final java.util.Map<UUID, Integer> delayHideTimers = new java.util.HashMap<>();
     boolean hidden = true;
     
     // Tracks the specific players who are currently allowed to see this hologram
@@ -45,7 +51,12 @@ public class Hologram {
         Location dest = location.clone().add(0.5f, -1.225f, 0.5f);
         origin = dest;
         purgeGhostEntities(); // NEW: Sweep for ghosts before spawning
+        spawnEntities();
 
+        holograms.add(this);
+    }
+
+    private void spawnEntities() {
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
 
         item = origin.getWorld().spawn(origin, ArmorStand.class, armorStand -> {
@@ -55,28 +66,45 @@ public class Hologram {
             armorStand.setSilent(true);
             armorStand.setInvulnerable(true);
             armorStand.setMarker(true);
+            armorStand.setPersistent(false);
             armorStand.setMetadata("isMarker", new FixedMetadataValue(plugin, true));
         });
 
-        indicator = origin.getWorld().spawn(origin.clone().add(indicatorOffset), ArmorStand.class, armorStand -> {
-            armorStand.setGravity(false);
-            armorStand.setCanPickupItems(false);
-            armorStand.setVisible(false);
-            armorStand.setCustomNameVisible(false);
-            armorStand.setSilent(true);
-            armorStand.setInvulnerable(true);
-            armorStand.setMarker(true);
-            armorStand.setCustomNameVisible(true);
-            armorStand.setMetadata("isMarker", new FixedMetadataValue(plugin, true));
-        });
+        hologramEntityIds.add(item.getUniqueId());
         
-        // FIX: Instantly hide these Bukkit entities from the entire server so they are strictly client-side
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.hideEntity(plugin, item);
-            p.hideEntity(plugin, indicator);
         }
-        
-        holograms.add(this);
+    }
+
+    private void ensureEntities() {
+        if (!refreshOnNextShow && item != null && item.isValid()) {
+            return;
+        }
+        refreshOnNextShow = false;
+
+        if (item != null) {
+            hologramEntityIds.remove(item.getUniqueId());
+            if (item.isValid()) item.remove();
+        }
+        for (ArmorStand indicator : indicators.values()) {
+            hologramEntityIds.remove(indicator.getUniqueId());
+            if (indicator.isValid()) indicator.remove();
+        }
+        indicators.clear();
+        viewerFormats.clear();
+        viewers.clear();
+        item = null;
+
+        purgeGhostEntities();
+        spawnEntities();
+        if (lastHeadMaterial != null) {
+            setHead(lastHeadMaterial);
+        }
+    }
+
+    public void refreshOnNextShow() {
+        refreshOnNextShow = true;
     }
 
     public Hologram(Location location, Material material) {
@@ -86,7 +114,7 @@ public class Hologram {
 
     public Hologram(Location location, Material material, String displayName) {
         this(location, material);
-        indicator.setCustomName(displayName);
+        setText(displayName);
     }
 
     public void setHead(Material material) {
@@ -98,9 +126,28 @@ public class Hologram {
 
     // FIX: Require a Player parameter to reveal the entity ONLY to them
     public void showHologram(Player viewer) {
-        setHead(lastHeadMaterial);
+        showHologram(viewer, 0);
+    }
+
+    public void showHologram(Player viewer, boolean showGroup) {
+        showHologram(viewer, showGroup ? 1 : 0);
+    }
+
+    public void showHologram(Player viewer, int format) {
+        ensureEntities();
+        if (lastHeadMaterial != null) {
+            setHead(lastHeadMaterial);
+        }
+
+        ArmorStand indicator = indicators.get(viewer.getUniqueId());
+        if (indicator == null || !indicator.isValid()) {
+            indicator = spawnIndicator(viewer);
+            indicators.put(viewer.getUniqueId(), indicator);
+        }
+        viewerFormats.put(viewer.getUniqueId(), format);
+        indicator.setCustomName(textVariants.getOrDefault(format, textVariants.getOrDefault(0, "")));
         indicator.setCustomNameVisible(true);
-        
+
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
         viewer.showEntity(plugin, item);
         viewer.showEntity(plugin, indicator);
@@ -111,45 +158,97 @@ public class Hologram {
         hidden = false;
     }
 
+    private ArmorStand spawnIndicator(Player viewer) {
+        JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
+        ArmorStand indicator = origin.getWorld().spawn(origin.clone().add(indicatorOffset), ArmorStand.class,
+                armorStand -> {
+                    armorStand.setGravity(false);
+                    armorStand.setCanPickupItems(false);
+                    armorStand.setVisible(false);
+                    armorStand.setSilent(true);
+                    armorStand.setInvulnerable(true);
+                    armorStand.setMarker(true);
+                    armorStand.setPersistent(false);
+                    armorStand.setMetadata("isMarker", new FixedMetadataValue(plugin, true));
+                });
+        hologramEntityIds.add(indicator.getUniqueId());
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!player.getUniqueId().equals(viewer.getUniqueId())) {
+                player.hideEntity(plugin, indicator);
+            }
+        }
+        viewer.showEntity(plugin, indicator);
+        return indicator;
+    }
+
     // FIX: Hides the hologram from a specific player
     public void hideHologram(Player viewer) {
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
         
         if (viewer != null) {
-            viewer.hideEntity(plugin, item);
-            viewer.hideEntity(plugin, indicator);
-            viewers.remove(viewer.getUniqueId());
+            cancelHideDelayed(viewer);
+            hideFrom(viewer);
         }
 
         // Only run the shrink animation and fully shut down if NO ONE is looking at it anymore
         if (viewers.isEmpty()) {
+            Bukkit.getScheduler().cancelTask(hideTimer);
+            Bukkit.getScheduler().cancelTask(doneHideTimer);
             hideTimer = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, () -> {
                 if (item == null) return;
                 setPositionRelative(originOffset.clone().multiply(0.1f));
             }, 0, 1);
 
             doneHideTimer = Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, () -> {
-                if (item == null) return;
+                if (item == null || !item.isValid()) {
+                    Bukkit.getScheduler().cancelTask(hideTimer);
+                    hidden = true;
+                    return;
+                }
                 Bukkit.getScheduler().cancelTask(hideTimer);
                 EntityEquipment entityEquipment = item.getEquipment();
                 entityEquipment.setHelmet(null);
-                indicator.setCustomNameVisible(false);
                 originOffset = new Vector(0, 0, 0);
                 hidden = true;
             }, 4);
         }
     }
 
-    public void hideHologramDelayed(Player viewer) {
+    public void hideFrom(Player viewer) {
         JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
-        delayHideTimer = Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, () -> hideHologram(viewer), 40);
+        cancelHideDelayed(viewer);
+        if (item != null && item.isValid()) {
+            viewer.hideEntity(plugin, item);
+        }
+        for (ArmorStand indicator : indicators.values()) {
+            if (indicator.isValid()) viewer.hideEntity(plugin, indicator);
+        }
+        ArmorStand indicator = indicators.remove(viewer.getUniqueId());
+        if (indicator != null) {
+            hologramEntityIds.remove(indicator.getUniqueId());
+            if (indicator.isValid()) indicator.remove();
+        }
+        viewers.remove(viewer.getUniqueId());
+        viewerFormats.remove(viewer.getUniqueId());
     }
 
-    public void cancelHideDelayed() {
-        Bukkit.getScheduler().cancelTask(delayHideTimer);
+    public void hideHologramDelayed(Player viewer) {
+        JavaPlugin plugin = JavaPlugin.getPlugin(ReinforcementPlugin.class);
+        cancelHideDelayed(viewer);
+        int taskId = Bukkit.getScheduler().scheduleSyncDelayedTask(plugin, () -> hideHologram(viewer), 40);
+        delayHideTimers.put(viewer.getUniqueId(), taskId);
+    }
+
+    public void cancelHideDelayed(Player viewer) {
+        Integer taskId = delayHideTimers.remove(viewer.getUniqueId());
+        if (taskId != null) Bukkit.getScheduler().cancelTask(taskId);
     }
 
     public void setPositionRelative(Vector offset) {
+        if (item == null || !item.isValid()) {
+            return;
+        }
+
         Location destinationLocation = origin.clone();
         destinationLocation.add(offset);
         
@@ -158,20 +257,43 @@ public class Hologram {
         }
         item.teleport(destinationLocation);
         
-        Location indicatorLocation = destinationLocation.clone();
-        indicatorLocation.add(offset.clone().multiply(1.5f));
-        indicatorLocation.add(indicatorOffset);
-        indicator.teleport(indicatorLocation);
+        for (ArmorStand indicator : indicators.values()) {
+            if (!indicator.isValid()) continue;
+            Location indicatorLocation = destinationLocation.clone();
+            indicatorLocation.add(offset.clone().multiply(1.5f));
+            indicatorLocation.add(indicatorOffset);
+            indicator.teleport(indicatorLocation);
+        }
         
         originOffset = offset;
     }
 
     public void destroyHologram() {
-        if (item != null) item.remove();
-        if (indicator != null) indicator.remove();
+        Bukkit.getScheduler().cancelTask(hideTimer);
+        Bukkit.getScheduler().cancelTask(doneHideTimer);
+        for (int taskId : delayHideTimers.values()) {
+            Bukkit.getScheduler().cancelTask(taskId);
+        }
+        delayHideTimers.clear();
+        if (item != null) {
+            hologramEntityIds.remove(item.getUniqueId());
+            item.remove();
+        }
+        for (ArmorStand indicator : indicators.values()) {
+            hologramEntityIds.remove(indicator.getUniqueId());
+            indicator.remove();
+        }
+        indicators.clear();
+        viewerFormats.clear();
         item = null;
-        indicator = null;
         viewers.clear();
+        holograms.remove(this);
+    }
+
+    public static void destroyAll() {
+        for (Hologram hologram : new ArrayList<>(holograms)) {
+            hologram.destroyHologram();
+        }
     }
 
     public boolean getVisible() {
@@ -179,9 +301,20 @@ public class Hologram {
     }
 
     public void setText(String text) {
-        if (indicator != null) {
-            indicator.setCustomName(text);
-            indicator.setCustomNameVisible(!hidden);
+        setText(Map.of(0, text));
+    }
+
+    public void setText(String textWithoutGroup, String textWithGroup) {
+        setText(Map.of(0, textWithoutGroup, 1, textWithGroup));
+    }
+
+    public void setText(Map<Integer, String> variants) {
+        textVariants = new HashMap<>(variants);
+        for (Map.Entry<UUID, ArmorStand> entry : indicators.entrySet()) {
+            ArmorStand indicator = entry.getValue();
+            if (!indicator.isValid()) continue;
+            int format = viewerFormats.getOrDefault(entry.getKey(), 0);
+            indicator.setCustomName(textVariants.getOrDefault(format, textVariants.getOrDefault(0, "")));
         }
     }
 
@@ -196,7 +329,7 @@ public class Hologram {
         for (org.bukkit.entity.Entity e : origin.getWorld().getNearbyEntities(origin, 0.5, 2.0, 0.5)) {
             if (e instanceof org.bukkit.entity.ArmorStand) {
                 org.bukkit.entity.ArmorStand as = (org.bukkit.entity.ArmorStand) e;
-                if (!as.isVisible() && as.isMarker()) {
+                if (!hologramEntityIds.contains(as.getUniqueId()) && !as.isVisible() && as.isMarker()) {
                     as.remove();
                 }
             }

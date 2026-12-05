@@ -1,41 +1,142 @@
 # Reinforcement
-### Open-Source Bukkit Plugin
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=trevorzucker_Reinforcement&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=trevorzucker_Reinforcement)
-### What is Reinforcement?
-  Reinforcement is a plugin that I was commissioned to make.
 
-  The premise of the plugin is simple: reinforcing a block with another.
+Reinforcement is a Paper plugin for adding configurable durability and access controls to blocks. Players can reinforce blocks with configured materials, organize them into groups, and protect areas with Lodestone forcefields.
 
-  Demo video:
-  
-  [![Demo video](https://img.youtube.com/vi/CzVk9OmW9uI/0.jpg)](https://www.youtube.com/watch?v=CzVk9OmW9uI "Demo video")
+This fork is maintained by **iSilently**. It builds on the original Reinforcement project by [trevorzucker](https://github.com/trevorzucker/Reinforcement).
 
-### Features:
+**Repository:** [Silent-Alchemist/Reinforcement](https://github.com/Silent-Alchemist/Reinforcement)
 
-  - Highly customizable configuration file
+> The old GIFs and demo video have been removed because they no longer represent this fork. Updated media will be added when available.
 
-  - Persistent reinforcement data
+## Features
 
-  - Custom armor stand animations for reinforcing a block
+- **Configurable reinforcement tiers:** Choose the material, HP added per use, maximum HP, and maturation time for each tier.
+- **Repair and maturation:** Reinforce existing blocks with the matching material. Added HP matures over time; the hologram shows its maturation status.
+- **Groups and permissions:** Organize reinforcements into groups, invite members, assign roles, and customize access to breaking, repairs, doors and switches, containers, and redstone controls.
+- **Personal holograms:** Inspect blocks with a stick or use proximity viewing. Each player can choose which details to display.
+- **Automatic reinforcement:** Reinforce eligible blocks as you place them with `/ra`.
+- **Lodestone forcefields:** Reinforcing a Lodestone with Netherite creates a forcefield that protects its surrounding area from hostile building and interactions.
+- **Persistent data:** Reinforcements, groups, and personal hologram settings are stored by the plugin.
+- **Server administration:** Search and inspect groups, manage reinforcement records, list forcefields, and clean up records left behind by external block edits.
 
-  - Particles, sounds, and colorful feedback
+## Requirements
 
-  - Entity and block explosion mitigation
+- A Paper server compatible with the plugin's API version (`26.3`).
+- Java 21 or later to build the plugin. At runtime, use the Java version required by your Paper server.
 
-  - Configurable fire behavior
+To build the plugin from source, run:
 
-  - Configurable reinforcement blacklist
-  
-  - Lightweight resource usage due to many optimizations
+```shell
+mvn clean package
+```
 
-  - Configurable reinforcement amount
+The plugin JAR is created in `target/`. Place it in the server's `plugins/` directory and start the server. The plugin creates its configuration and data files on first startup.
 
-### Commands:
+## Quick start
 
-*/ri*
-- Command to toggle visual reinforcement aid, without having to have the reinforcer block in-hand
-- Permission: Reinforced.ri
+1. Configure reinforcement tiers in `plugins/Reinforcement/config.yml`.
+2. Hold a configured reinforcement material and run `/re` to enable manual reinforcement mode. Use `/re <group>` to reinforce for a group you belong to; with no group argument, your personal group is used.
+3. Left-click an eligible block to reinforce it. Left-click an already reinforced block with its matching material to add HP, if you have permission.
+4. To reinforce eligible blocks as you build, hold a configured material and run `/ra [group] [cap|max]`. The cap is the maximum number of material units used per placed block; it defaults to one.
+5. Use `/rgroup` to manage groups and `/rsettings` to customize holograms.
 
-## GIFs of the plugin:
-![GIF 1](https://github.com/trevorzucker/Reinforcement/raw/master/gif/demo1.gif)
-![GIF 2](https://github.com/trevorzucker/Reinforcement/raw/master/gif/demo2.gif)
+## Player commands
+
+| Command | Description |
+| --- | --- |
+| `/re [group]` | Toggle manual reinforcement mode. Defaults to your personal group. |
+| `/ra [group] [cap|max]` | Toggle automatic reinforcement of eligible blocks you place. Requires a configured reinforcement material in your main hand. |
+| `/rlink <group>` | Link a block you own to a group by punching it. Use `/rlink off` to stop linking. |
+| `/rgroup` or `/rgroup gui` | Open the group manager. |
+| `/rgroup create <name>` | Create a group. |
+| `/rgroup add <group> <player>` | Add an online player to a group, subject to your role. |
+| `/rgroup remove <group> <player>` | Remove an online player, subject to your role. |
+| `/rv` | Toggle nearby reinforcement holograms. By default, visible reinforcements within proximity and line of sight are shown. |
+| `/rv showgroup <group>` | Limit proximity viewing to one group's reinforcements by name or ID. Use `/rv showgroup off` to clear the filter. |
+| `/rsettings` | Open personal hologram settings. |
+| `/re help` | Show the main player command list. |
+
+### Hologram and proximity settings
+
+By default, holograms show only the current HP value. Use `/rsettings` to independently toggle:
+
+- The reinforcement group or owner label
+- HP percentage
+- Maximum HP
+- Showing only reinforcements that use the material tier in your main hand while `/rv` is enabled
+
+Current HP is always shown when the block's HP is displayed. Settings are saved per player. Group filtering is also saved per player and can be set by group name or ID with `/rv showgroup <group>`.
+
+These display preferences apply to proximity viewing, stick inspection, and the holograms shown when interacting with reinforced blocks. Manual and automatic reinforcement feedback continues to show detailed HP information. Maturing blocks retain their maturation indicator.
+
+## Groups and permissions
+
+Groups have a primary owner, owners, admins, moderators, and members. The group GUI lets authorized owners manage members, roles, and permission overrides. Permissions cover:
+
+- Breaking or bypassing reinforcement
+- Adding or repairing reinforcement
+- Doors, trapdoors, gates, buttons, and switches
+- Containers
+- Redstone controls
+
+Permissions can also be customized for **Everyone**, allowing a group to grant selected interactions to non-members. Group membership and reinforcement ownership persist across restarts.
+
+## Lodestone forcefields
+
+A Lodestone reinforced with Netherite becomes a forcefield. Its protected area extends 50 blocks along each horizontal axis (X and Z). Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
+
+Forcefield HP upkeep begins after maturation. By default, upkeep is processed every 6 hours and a full-health field decays to zero over 14 days. Both values are configurable; setting the days-to-zero value to `0` disables upkeep.
+
+## Configuration
+
+`plugins/Reinforcement/config.yml` controls reinforcement tiers and several server-wide behaviors.
+
+### Reinforcement tiers
+
+Each entry in `reinforcement_blocks` uses this format:
+
+```yaml
+reinforcement_blocks:
+  - [MATERIAL, HP_PER_USE, MAX_HP, MATURATION_MINUTES]
+```
+
+The bundled defaults are:
+
+```yaml
+reinforcement_blocks:
+  - [OBSIDIAN, 10, 20, 15]
+  - [IRON_INGOT, 5, 10, 10]
+  - [DIAMOND, 250, 1000, 180]
+  - [NETHERITE_INGOT, 500, 2000, 240]
+```
+
+`reinforcement_not_reinforceable` lists block-name fragments that cannot be reinforced.
+
+### Other settings
+
+| Setting | Default | Description |
+| --- | ---: | --- |
+| `reinforcement_owner_bypass` | `false` | Lets the owner break their own ungrouped reinforcement without first depleting its HP. |
+| `reinforcement_explosion_strength` | `8` | Maximum reinforcement damage from an explosion; damage decreases with distance from the blast. |
+| `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
+| `reinforcement_damage_on_break_only` | `false` | If enabled, tool durability is consumed only when the reinforced block is actually broken. |
+| `reinforcement_forcefield_upkeep_interval_hours` | `6` | How often forcefield upkeep is processed. |
+| `reinforcement_forcefield_upkeep_days_to_zero` | `14` | Number of days for a full-health forcefield to decay to zero. Set to `0` to disable upkeep. |
+
+## Administrator commands
+
+All commands below require the `reinforcement.admin` permission, which defaults to server operators.
+
+| Command | Description |
+| --- | --- |
+| `/radmin` | Open the administrator group-management GUI. |
+| `/radmin groups [search]` | Search groups by name, ID, or owner. |
+| `/radmin group <group>` | Inspect group details and activity information; identify a group by name or `ID:<id>`. |
+| `/radmin deletegroup <group>` | Delete a non-personal group and its reinforcement records; identify it by name or `ID:<id>`. |
+| `/radmin cleargroup <group>` | Remove a group's reinforcement records while keeping the group and physical blocks; identify it by name or `ID:<id>`. |
+| `/radmin forcefields [search]` | List active forcefields. |
+| `/radmin removehere` | Remove reinforcement data from the block under your crosshair; the physical block remains. |
+| `/radmin remove <world> <x> <y> <z>` | Remove reinforcement data at coordinates. |
+| `/radmin purgeair [radius]` | Find and remove orphaned reinforcement records in air. |
+| `/radmin confirm` / `/radmin cancel` | Confirm or cancel prompted administrative actions. |
+| `/reinforcement reload` | Reload the plugin. |

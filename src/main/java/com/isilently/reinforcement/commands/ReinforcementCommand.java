@@ -7,7 +7,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import com.isilently.reinforcement.ReinforcementPlugin;
 
-@CommandInfo(command = "reinforcement", description = "Reinforcement admin management", permission = "Reinforced.admin")
+@CommandInfo(command = "reinforcement", description = "Reinforcement admin management", permission = "reinforcement.admin")
 public class ReinforcementCommand implements PluginCommand {
 
   @Override

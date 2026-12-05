@@ -14,6 +14,8 @@ import org.bukkit.inventory.meta.SkullMeta;
 import com.isilently.reinforcement.entity.Group;
 
 public class GroupGUI {
+    private static final List<String> EDITABLE_PERMISSION_ROLES =
+            List.of("EVERYONE", "MEMBER", "MOD", "ADMIN", "OWNER");
 
     public static ItemStack createItem(Material mat, String name, String... loreLines) {
         ItemStack item = new ItemStack(mat);
@@ -155,6 +157,13 @@ public class GroupGUI {
         
         inv.setItem(11, createItem(Material.PLAYER_HEAD, "§bManage Members", "§7View, edit, or remove members"));
         inv.setItem(13, createItem(Material.EMERALD, "§aInvite Member", "§7Add a new player to the group"));
+        if (group.getRoleWeight(player.getUniqueId()) >= 4) {
+            inv.setItem(17, createItem(Material.WRITABLE_BOOK, "§eGroup Permissions",
+                    "§7Customize permissions for each role", "§7and Everyone."));
+        } else {
+            inv.setItem(17, createItem(Material.BARRIER, "§cGroup Permissions",
+                    "§8Requires Owner permissions"));
+        }
         
         if (group.getRoleWeight(player.getUniqueId()) >= 4) { // OWNER or PRIMARY_OWNER
             inv.setItem(15, createItem(Material.ANVIL, "§eGroup Settings", "§7Rename or transfer ownership"));
@@ -167,6 +176,35 @@ public class GroupGUI {
         }
         
         inv.setItem(22, createItem(Material.ARROW, "§cBack to Group List"));
+        player.openInventory(inv);
+    }
+
+    public static void openPermissionEditor(Player player, Group group) {
+        Inventory inv = Bukkit.createInventory(null, 54, "Permissions: " + group.getName());
+        Group.Permission[] permissions = Group.Permission.values();
+
+        for (int column = 0; column < permissions.length; column++) {
+            inv.setItem(column + 1, createItem(Material.PAPER,
+                    "§e" + permissions[column].getDisplayName()));
+        }
+
+        for (int row = 0; row < EDITABLE_PERMISSION_ROLES.size(); row++) {
+            String role = EDITABLE_PERMISSION_ROLES.get(row);
+            int inventoryRow = row + 1;
+            inv.setItem(inventoryRow * 9, createItem(Material.NAME_TAG, "§b" + role));
+
+            for (int column = 0; column < permissions.length; column++) {
+                Group.Permission permission = permissions[column];
+                boolean allowed = group.hasRolePermission(role, permission);
+                inv.setItem(inventoryRow * 9 + column + 1,
+                        createItem(allowed ? Material.LIME_DYE : Material.RED_DYE,
+                                (allowed ? "§aAllowed: " : "§cDenied: ") + permission.getDisplayName(),
+                                "§7Role: " + role,
+                                "§eClick to toggle"));
+            }
+        }
+
+        inv.setItem(53, createItem(Material.ARROW, "§cBack to Group Dashboard"));
         player.openInventory(inv);
     }
 }

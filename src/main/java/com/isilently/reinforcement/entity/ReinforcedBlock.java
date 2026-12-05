@@ -6,14 +6,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
+import java.util.HashMap;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.type.Door;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import com.isilently.reinforcement.ReinforceMaterial;
+import com.isilently.reinforcement.utils.ConfigurationYaml;
+import com.isilently.reinforcement.utils.PlayerSettings;
 import com.isilently.reinforcement.utils.Utils;
 
 public class ReinforcedBlock {
@@ -33,12 +40,16 @@ public class ReinforcedBlock {
     private int pendingHP;
     private boolean hasRepairPenalty;
     private boolean isDecaying;
+    private long forcefieldUpkeepTimestamp;
+    private double forcefieldUpkeepRemainder;
 
     private List<Hologram> hologramList = new ArrayList<>();
 
     public ReinforcedBlock(Location src, int breaksLeft, ReinforceMaterial materialUsed, UUID owner) {
-        if (src.getBlock().getType() == Material.AIR) return;
-        this.blockLocation = src;
+        Location canonicalLocation = getCanonicalLocation(src);
+        if (canonicalLocation == null || canonicalLocation.getWorld() == null
+                || canonicalLocation.getBlock().getType() == Material.AIR) return;
+        this.blockLocation = canonicalLocation;
         this.breaksLeft = breaksLeft;
         this.materialUsed = materialUsed;
         this.hologram = new Hologram(blockLocation, materialUsed.getMaterial());
@@ -50,53 +61,62 @@ public class ReinforcedBlock {
         this.hasRepairPenalty = false;
         this.isDecaying = false;
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
+        this.forcefieldUpkeepTimestamp = maturationReadyTime;
 
         // FIX: The block constructor doesn't inherently have a Player viewing it yet.
-        // We just update the text and wait for a player to trigger /rv or /rvi to show it.
+        // Update the text and wait for a player to view it through /rv or inspection.
         formatHologramName(); 
     }
 
     public static ReinforcedBlock create(Location src, int breaksLeft, ReinforceMaterial materialUsed, UUID owner) {
-        ReinforcedBlock block = new ReinforcedBlock(src, breaksLeft, materialUsed, owner);
+        Location canonicalLocation = getCanonicalLocation(src);
+        if (canonicalLocation == null || BlockList.containsKey(canonicalLocation)) return null;
+        ReinforcedBlock block = new ReinforcedBlock(canonicalLocation, breaksLeft, materialUsed, owner);
         if (block.getLocation() == null) {
             return null;
         }
-        BlockList.put(src, block);
+        BlockList.put(block.getLocation(), block);
         return block;
     }
 
     public static ReinforcedBlock getAtLocation(Location src) {
-        return BlockList.get(src);
+        Location canonicalLocation = getCanonicalLocation(src);
+        return canonicalLocation == null ? null : BlockList.get(canonicalLocation);
+    }
+
+    public static Location getCanonicalLocation(Location location) {
+        if (location == null || location.getWorld() == null) return location;
+        Block block = location.getBlock();
+        if (block.getBlockData() instanceof Door door && door.getHalf() == Bisected.Half.TOP) {
+            block = block.getRelative(BlockFace.DOWN);
+        }
+        return block.getLocation();
     }
 
     public boolean canAccess(UUID playerUUID, String requiredRole) {
-        int playerWeight = 0;
-        if (owner.equals(playerUUID)) {
-            playerWeight = 5;
-        } else {
-            com.isilently.reinforcement.entity.Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
-            if (group != null) playerWeight = group.getRoleWeight(playerUUID);
-        }
-
-        int requiredWeight = switch (requiredRole.toUpperCase()) {
-            case "PRIMARY_OWNER" -> 5;
-            case "OWNER" -> 4;
-            case "ADMIN" -> 3;
-            case "MOD" -> 2;
-            case "MEMBER" -> 1;
-            default -> 0;
+        Group.Permission permission = switch (requiredRole.toUpperCase()) {
+            case "BYPASS" -> Group.Permission.BREAK_BYPASS;
+            case "MEMBER", "REPAIR" -> Group.Permission.REPAIR;
+            case "CONTAINER" -> Group.Permission.CONTAINERS;
+            case "INTERACT" -> Group.Permission.DOORS_INTERACT;
+            case "REDSTONE" -> Group.Permission.REDSTONE;
+            default -> null;
         };
+        return permission != null && canAccess(playerUUID, permission);
+    }
 
-        return playerWeight >= requiredWeight;
+    public boolean canAccess(UUID playerUUID, Group.Permission permission) {
+        Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
+        if (group != null) return group.hasPermission(playerUUID, permission);
+        return owner.equals(playerUUID);
     }
 
     public boolean canAccess(UUID playerUUID) {
-        if (owner.equals(playerUUID)) return true;
         Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(this.groupName);
         if (group != null) {
-            return group.getMembers().containsKey(playerUUID);
+            return group.getOwner().equals(playerUUID) || group.getMembers().containsKey(playerUUID);
         }
-        return false;
+        return owner.equals(playerUUID);
     }
 
     public boolean isMatured() {
@@ -140,8 +160,64 @@ public class ReinforcedBlock {
         }
     }
 
+    public void processForcefieldUpkeep() {
+        if (!isLodestone || destroyed || blockLocation == null) return;
+
+        long now = System.currentTimeMillis();
+        int intervalHours = Math.max(1,
+                ConfigurationYaml.getInt("reinforcement_forcefield_upkeep_interval_hours", 6));
+        int daysToZero = ConfigurationYaml.getInt("reinforcement_forcefield_upkeep_days_to_zero", 14);
+        long intervalMillis = intervalHours * 60L * 60L * 1000L;
+        if (daysToZero <= 0) {
+            if (now - forcefieldUpkeepTimestamp >= intervalMillis) {
+                forcefieldUpkeepTimestamp = now;
+                forcefieldUpkeepRemainder = 0;
+                saveToDatabase();
+            }
+            return;
+        }
+
+        if (!isMatured()) return;
+        processMaturation();
+
+        if (forcefieldUpkeepTimestamp <= 0) {
+            forcefieldUpkeepTimestamp = maturationReadyTime > 0 ? maturationReadyTime : now;
+        }
+        if (forcefieldUpkeepTimestamp < maturationReadyTime) {
+            forcefieldUpkeepTimestamp = maturationReadyTime;
+            forcefieldUpkeepRemainder = 0;
+        }
+
+        long elapsed = now - forcefieldUpkeepTimestamp;
+        if (elapsed < intervalMillis) return;
+
+        long intervalsDue = elapsed / intervalMillis;
+        int maxHP = materialUsed.getMaxAllowedBreaks();
+        if (maxHP <= 0) return;
+
+        forcefieldUpkeepTimestamp += intervalsDue * intervalMillis;
+        double accruedDamage = forcefieldUpkeepRemainder
+                + ((double) intervalsDue * intervalMillis * maxHP)
+                        / (daysToZero * 24d * 60d * 60d * 1000d);
+        if (accruedDamage >= breaksLeft) {
+            forcefieldUpkeepRemainder = 0;
+            setBreaksLeft(0);
+            return;
+        }
+
+        int damage = (int) Math.floor(accruedDamage);
+        forcefieldUpkeepRemainder = accruedDamage - damage;
+        if (damage > 0) {
+            breaksLeft -= damage;
+        }
+        formatHologramName();
+        saveToDatabase();
+    }
+
     // FIX: Requires a Player (can be null for environmental damage)
     public void damageBlock(Location source, Player viewer, int times) {
+        processForcefieldUpkeep();
+        if (destroyed) return;
         checkDecay();
         processMaturation();
 
@@ -164,9 +240,10 @@ public class ReinforcedBlock {
 
         if (tryDropItem) {}
         
+        Location destroyedLocation = blockLocation;
         blockLocation = null;
         BlockList.values().remove(this);
-        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().removeBlock(blockLocation);
+        org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().removeBlock(destroyedLocation);
     }
 
     public void setBreaksLeft(int breaks) {
@@ -193,6 +270,10 @@ public class ReinforcedBlock {
         
         // Resets the timer to the full duration, penalizing consecutive reinforcements
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
+        if (isLodestone) {
+            this.forcefieldUpkeepTimestamp = maturationReadyTime;
+            this.forcefieldUpkeepRemainder = 0;
+        }
         formatHologramName();
         saveToDatabase();
     }
@@ -201,14 +282,12 @@ public class ReinforcedBlock {
         int displayHP = breaksLeft + pendingHP; 
         int max = materialUsed.getMaxAllowedBreaks();
         
-        // 1. Owner / Group Name
-        // FIX: Add the @ symbol to personal groups on the hologram
-        String ownerDisplay = "";
+        String groupDisplay = "";
         if (groupName != null && !groupName.isEmpty()) {
-            ownerDisplay = "§b[" + groupName + "] ";
+            groupDisplay = "§b[" + groupName + "] ";
         } else {
             String pName = org.bukkit.Bukkit.getOfflinePlayer(owner).getName();
-            ownerDisplay = "§b[@" + (pName != null ? pName : "Unknown") + "] ";
+            groupDisplay = "§b[@" + (pName != null ? pName : "Unknown") + "] ";
         }
         
         // 2. Maturation / Decay Status & Timer
@@ -221,26 +300,59 @@ public class ReinforcedBlock {
             statusPrefix = "§4[Decaying] ";
         }
 
-        // 3. HP String (CivMC format: "68% (34/50)")
-        String hpString = "";
+        Map<Integer, String> textVariants = new HashMap<>();
         if (breaksLeft > 0 || isMatured()) {
-            int percent = (displayHP * 100) / max;
-            hpString = Utils.greenToRed(percent + "% (" + displayHP + "/" + max + ")", displayHP, max);
+            int percent = max > 0 ? (displayHP * 100) / max : 0;
+            for (int format = 0; format < 8; format++) {
+                boolean showGroup = (format & PlayerSettings.GROUP_LABEL) != 0;
+                boolean showPercentage = (format & PlayerSettings.PERCENTAGE) != 0;
+                boolean showMaximumHp = (format & PlayerSettings.MAXIMUM_HP) != 0;
+
+                String hpString;
+                if (showPercentage) {
+                    hpString = percent + "% " + (showMaximumHp
+                            ? "(" + displayHP + "/" + max + ")"
+                            : Integer.toString(displayHP));
+                } else if (showMaximumHp) {
+                    hpString = displayHP + "/" + max;
+                } else {
+                    hpString = Integer.toString(displayHP);
+                }
+
+                String groupPrefix = showGroup ? groupDisplay : "";
+                textVariants.put(format,
+                        groupPrefix + statusPrefix + Utils.greenToRed(hpString, displayHP, max));
+            }
+        } else {
+            for (int format = 0; format < 8; format++) {
+                textVariants.put(format,
+                        ((format & PlayerSettings.GROUP_LABEL) != 0 ? groupDisplay : "") + statusPrefix);
+            }
         }
-        
-        hologram.setText(ownerDisplay + statusPrefix + hpString);
+
+        hologram.setText(textVariants);
     }
 
     public final void displayNearest(Location src, Player viewer, boolean hide) {
-        // FIX: Force the block to update its math before spawning the hologram
+        displayNearest(src, viewer, hide, false);
+    }
+
+    public final void displayNearestDetailed(Location src, Player viewer, boolean hide) {
+        displayNearest(src, viewer, hide, true);
+    }
+
+    private void displayNearest(Location src, Player viewer, boolean hide, boolean detailed) {
         checkDecay();
         processMaturation();
 
-        hologram.showHologram(viewer);
         formatHologramName();
+        PlayerSettings settings = org.bukkit.plugin.java.JavaPlugin
+                .getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class)
+                .getSqlBridge().getPlayerSettings(viewer.getUniqueId());
+        hologram.showHologram(viewer, settings.hologramFormat(detailed));
         final Vector vec = Utils.getClosestBlockFaceToLocationVisible(src, getLocation());
         getHologram().setPositionRelative(vec);
-        hologram.cancelHideDelayed();
+        hologram.cancelHideDelayed(viewer);
         if (hide) hologram.hideHologramDelayed(viewer); // Passes the player to the delayed hider
     }
 
@@ -296,7 +408,20 @@ public class ReinforcedBlock {
     public long getMaturationReadyTime() { return maturationReadyTime; }
     public void setMaturationReadyTime(long t) { this.maturationReadyTime = t; }
     public boolean isLodestone() { return isLodestone; }
-    public void setLodestone(boolean b) { this.isLodestone = b; }
+    public void setLodestone(boolean b) {
+        this.isLodestone = b;
+        if (b && forcefieldUpkeepTimestamp <= 0) {
+            forcefieldUpkeepTimestamp = maturationReadyTime;
+        }
+    }
+    public long getForcefieldUpkeepTimestamp() { return forcefieldUpkeepTimestamp; }
+    public double getForcefieldUpkeepRemainder() { return forcefieldUpkeepRemainder; }
+    public void setForcefieldUpkeepState(long timestamp, double remainder) {
+        this.forcefieldUpkeepTimestamp = timestamp;
+        this.forcefieldUpkeepRemainder = Double.isFinite(remainder)
+                ? Math.max(0, Math.min(remainder, 0.999999999))
+                : 0;
+    }
     public String getGroupName() { return groupName; }
     public void setGroupName(String s) { this.groupName = s; }
     public boolean isDecaying() { return isDecaying; }
