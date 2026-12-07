@@ -14,7 +14,7 @@ import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.utils.GroupManager;
 
 @CommandInfo(command = "rgroup", permission = "")
-public class RgroupCommand implements PluginCommand, TabCompleter { // Implements TabCompleter
+public class RgroupCommand implements PluginCommand, TabCompleter {
 
     @Override
     public boolean execute(CommandSender sender, Command cmd, String label, String[] args) {
@@ -31,8 +31,6 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
         }
 
         String action = args[0].toLowerCase();
-
-        // 1. Safely handle commands that don't need a group name
         if (action.equals("gui")) {
             if (args.length >= 2) {
                 Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(args[1]);
@@ -62,14 +60,11 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             }
             return true;
         }
-
-        // 2. Block any other command from executing without a second argument
         if (args.length < 2) {
             sendUsage(player);
             return true;
         }
 
-        // 3. Now it is 100% safe to grab args[1]
         String groupName = args[1];
 
         if (action.equals("create")) {
@@ -94,14 +89,12 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             return true;
         }
 
-        // NEW: Intercept 'link off' BEFORE looking up the group to prevent "Group not found"
         if (action.equals("link") && groupName.equalsIgnoreCase("off")) {
             com.isilently.reinforcement.Events.pendingGroupLink.remove(player.getUniqueId());
             player.sendMessage("§cLink mode disabled.");
             return true;
         }
 
-        // Only ONE group lookup for the rest of the commands
         Group group = com.isilently.reinforcement.utils.GroupManager.getGroup(groupName);
         if (group == null) {
             player.sendMessage("§cGroup not found.");
@@ -137,7 +130,6 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
         }
 
         if (action.equals("link")) {
-            // Verify they have permission to move a block INTO this target group
             if (group.getRoleWeight(player.getUniqueId()) < 4 && !player.hasPermission("reinforcement.admin")) {
                 player.sendMessage("§cYou must be an Owner of the target group to link blocks to it.");
                 return true;
@@ -230,7 +222,6 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
         player.sendMessage("§7Invites require the target to be online; removals support offline members.");
     }
 
-    // NEW: Adds the auto-fill preview options
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> completions = new ArrayList<>();
@@ -253,7 +244,6 @@ public class RgroupCommand implements PluginCommand, TabCompleter { // Implement
             } else if (!args[0].equalsIgnoreCase("create")
                     && !args[0].equalsIgnoreCase("help")
                     && !args[0].equalsIgnoreCase("invites")) {
-                // Suggest the names of groups the player is in
                 if (sender instanceof Player player) {
                     String partial = args[1].toLowerCase();
                     for (Group g : GroupManager.getAllGroups()) {

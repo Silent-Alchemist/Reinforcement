@@ -4,6 +4,7 @@ public record PlayerSettings(
         boolean showGroup,
         boolean showPercentage,
         boolean showMaximumHp,
+        boolean showReinforcementMaterial,
         boolean filterByHeldTier,
         long groupFilterId) {
 
@@ -18,7 +19,7 @@ public record PlayerSettings(
     }
 
     public static PlayerSettings defaults() {
-        return new PlayerSettings(false, false, false, false, 0);
+        return new PlayerSettings(false, false, false, true, false, 0);
     }
 
     public int hologramFormat(boolean detailed) {
@@ -33,22 +34,32 @@ public record PlayerSettings(
     }
 
     public PlayerSettings withShowGroup(boolean value) {
-        return new PlayerSettings(value, showPercentage, showMaximumHp, filterByHeldTier, groupFilterId);
+        return new PlayerSettings(
+                value, showPercentage, showMaximumHp, showReinforcementMaterial, filterByHeldTier, groupFilterId);
     }
 
     public PlayerSettings withShowPercentage(boolean value) {
-        return new PlayerSettings(showGroup, value, showMaximumHp, filterByHeldTier, groupFilterId);
+        return new PlayerSettings(
+                showGroup, value, showMaximumHp, showReinforcementMaterial, filterByHeldTier, groupFilterId);
     }
 
     public PlayerSettings withShowMaximumHp(boolean value) {
-        return new PlayerSettings(showGroup, showPercentage, value, filterByHeldTier, groupFilterId);
+        return new PlayerSettings(
+                showGroup, showPercentage, value, showReinforcementMaterial, filterByHeldTier, groupFilterId);
+    }
+
+    public PlayerSettings withShowReinforcementMaterial(boolean value) {
+        return new PlayerSettings(
+                showGroup, showPercentage, showMaximumHp, value, filterByHeldTier, groupFilterId);
     }
 
     public PlayerSettings withFilterByHeldTier(boolean value) {
-        return new PlayerSettings(showGroup, showPercentage, showMaximumHp, value, groupFilterId);
+        return new PlayerSettings(
+                showGroup, showPercentage, showMaximumHp, showReinforcementMaterial, value, groupFilterId);
     }
 
     public PlayerSettings withGroupFilterId(long value) {
-        return new PlayerSettings(showGroup, showPercentage, showMaximumHp, filterByHeldTier, value);
+        return new PlayerSettings(
+                showGroup, showPercentage, showMaximumHp, showReinforcementMaterial, filterByHeldTier, value);
     }
 }

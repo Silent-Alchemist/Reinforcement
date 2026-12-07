@@ -7,8 +7,10 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -38,6 +40,7 @@ public class ReinforcedBlock {
     private boolean isLodestone;
     private String groupName;
     private int pendingHP;
+    private int pendingMaterialCount;
     private boolean hasRepairPenalty;
     private boolean isDecaying;
     private long decayLastAppliedAt;
@@ -190,9 +193,11 @@ public class ReinforcedBlock {
     }
 
     public void processMaturation() {
-        if (isMatured() && pendingHP > 0) {
-            this.breaksLeft = (int) Utils.clamp(breaksLeft + pendingHP, 0, materialUsed.getMaxAllowedBreaks());
+        if (isMatured() && (pendingHP > 0 || pendingMaterialCount > 0)) {
+            this.breaksLeft = (int) Utils.clamp(
+                    breaksLeft + pendingHP, 0, materialUsed.getMaxAllowedBreaks());
             this.pendingHP = 0;
+            this.pendingMaterialCount = 0;
             this.hasRepairPenalty = false;
             formatHologramName();
         }
@@ -253,29 +258,50 @@ public class ReinforcedBlock {
     }
 
     public void damageBlock(Location source, Player viewer, int times) {
+        damageBlock(source, viewer, times, true);
+    }
+
+    public void damageBlockSilently(Location source, int times) {
+        damageBlock(source, null, times, false);
+    }
+
+    private void damageBlock(Location source, Player viewer, int times, boolean showEnvironmentalDamage) {
         processForcefieldUpkeep();
-        if (destroyed) return;
+        if (destroyed || times <= 0) return;
         checkDecay();
         processMaturation();
 
         setBreaksLeft(getBreaksLeft() - times);
         if (destroyed) return;
         
-        // If a player caused the damage, pop up the hologram dynamically for them
         if (viewer != null) {
-            displayNearest(source, viewer, true);
+            displayNearest(viewer, true);
+        } else if (showEnvironmentalDamage) {
+            for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+                if (onlinePlayer.getWorld().equals(blockLocation.getWorld())) {
+                    displayNearest(onlinePlayer, true);
+                }
+            }
         } else {
-            // Environmental damage: just update the text in the background silently
             formatHologramName();
         }
         saveToDatabase();
     }
 
-    public void destroyBlock(boolean tryDropItem) {
+    public void destroyBlock(boolean refundPendingMaterials) {
+        if (destroyed) return;
+        if (refundPendingMaterials && !isMatured() && blockLocation != null
+                && blockLocation.getWorld() != null) {
+            int refundCount = getPendingMaterialCount();
+            if (refundCount > 0) {
+                blockLocation.getWorld().dropItemNaturally(
+                        blockLocation, new org.bukkit.inventory.ItemStack(
+                                materialUsed.getMaterial(), refundCount));
+            }
+        }
+
         destroyed = true;
         hologram.destroyHologram();
-
-        if (tryDropItem) {}
         
         Location destroyedLocation = blockLocation;
         blockLocation = null;
@@ -287,25 +313,31 @@ public class ReinforcedBlock {
         breaksLeft = breaks;
         if (breaksLeft <= 0) {
             getLocation().getWorld().playSound(getLocation(), Sound.BLOCK_ANVIL_BREAK, 1, 0.5f);
-            destroyBlock(false);
+            destroyBlock(true);
         }
     }
 
-    public void reinforceBlock(int amountToReinforce) {
+    public void reinforceBlock(int amountToReinforce, int materialsConsumed) {
         checkDecay();
+        processMaturation();
+        int previousPendingMaterialCount = getPendingMaterialCount();
         int max = materialUsed.getMaxAllowedBreaks();
-
-        // Stacks the pending HP up to the absolute max, preventing infinite consumption
         if (hasRepairPenalty) {
             this.pendingHP = Math.min(this.pendingHP + amountToReinforce, max);
             this.breaksLeft = 0; 
         } else {
             this.pendingHP = Math.min(this.pendingHP + amountToReinforce, max - this.breaksLeft);
         }
+        this.pendingMaterialCount = previousPendingMaterialCount + Math.max(0, materialsConsumed);
 
         blockLocation.getWorld().playSound(blockLocation, Sound.BLOCK_GLASS_PLACE, 0.8f, 2);
-        
-        // Resets the timer to the full duration, penalizing consecutive reinforcements
+        Location particleLocation = blockLocation.clone().add(0.5, 0.5, 0.5);
+        Block block = blockLocation.getBlock();
+        block.getWorld().spawnParticle(
+                Particle.BLOCK, particleLocation, 18, 0.3, 0.3, 0.3, 0.12, block.getBlockData());
+        block.getWorld().spawnParticle(
+                Particle.SMOKE, particleLocation, 4, 0.2, 0.2, 0.2, 0.01);
+
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
         if (isLodestone) {
             this.forcefieldUpkeepTimestamp = maturationReadyTime;
@@ -313,6 +345,7 @@ public class ReinforcedBlock {
         }
         formatHologramName();
         saveToDatabase();
+        hologram.refreshHideDelayForViewers();
     }
 
     public final void formatHologramName() {
@@ -327,7 +360,7 @@ public class ReinforcedBlock {
             groupDisplay = "§b[@" + (pName != null ? pName : "Unknown") + "] ";
         }
         
-        // 2. Maturation / Decay Status & Timer
+        // Maturation / Decay Status & Timer
         String statusPrefix = "";
         if (!isMatured()) {
             long millisLeft = maturationReadyTime - System.currentTimeMillis();
@@ -370,15 +403,15 @@ public class ReinforcedBlock {
         hologram.setText(textVariants);
     }
 
-    public final void displayNearest(Location src, Player viewer, boolean hide) {
-        displayNearest(src, viewer, hide, false);
+    public final void displayNearest(Player viewer, boolean hide) {
+        displayNearest(viewer, hide, false);
     }
 
-    public final void displayNearestDetailed(Location src, Player viewer, boolean hide) {
-        displayNearest(src, viewer, hide, true);
+    public final void displayNearestDetailed(Player viewer, boolean hide) {
+        displayNearest(viewer, hide, true);
     }
 
-    private void displayNearest(Location src, Player viewer, boolean hide, boolean detailed) {
+    private void displayNearest(Player viewer, boolean hide, boolean detailed) {
         checkDecay();
         processMaturation();
 
@@ -386,29 +419,27 @@ public class ReinforcedBlock {
         PlayerSettings settings = org.bukkit.plugin.java.JavaPlugin
                 .getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class)
                 .getSqlBridge().getPlayerSettings(viewer.getUniqueId());
-        hologram.showHologram(viewer, settings.hologramFormat(detailed));
-        final Vector vec = Utils.getClosestBlockFaceToLocationVisible(src, getLocation());
-        getHologram().setPositionRelative(vec);
+        hologram.showHologram(
+                viewer, settings.hologramFormat(detailed), settings.showReinforcementMaterial());
+        final Vector vec = Utils.getClosestBlockFaceToLocationVisible(viewer.getLocation(), getLocation());
+        getHologram().setPositionRelative(vec, viewer);
         hologram.cancelHideDelayed(viewer);
-        if (hide) hologram.hideHologramDelayed(viewer); // Passes the player to the delayed hider
+        if (hide) hologram.hideHologramDelayed(viewer);
     }
 
     private void saveToDatabase() {
         org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().saveBlock(this);
     }
 
-    public void drawTracer(Player target) {
-        Location start = this.blockLocation.clone().add(0.5, 0.5, 0.5);
-        Location end = target.getLocation().clone().add(0, 1, 0); // Aim for chest height
-        org.bukkit.util.Vector dir = end.toVector().subtract(start.toVector());
-        double dist = dir.length();
-        dir.normalize().multiply(0.5); // 0.5 block spacing for the beam
-        
-        for (double d = 0; d < dist; d += 0.5) {
-            start.add(dir);
-            // Spawns a cyan magic crit particle along the line strictly for the target player
-            target.spawnParticle(org.bukkit.Particle.ENCHANTED_HIT, start, 1, 0, 0, 0, 0);
-        }
+    public void drawForcefieldEffect(Location affectedBlock) {
+        if (affectedBlock == null || affectedBlock.getWorld() == null) return;
+        Location center = affectedBlock.clone().add(0.5, 0.7, 0.5);
+        affectedBlock.getWorld().spawnParticle(
+                Particle.ENCHANT, center, 16, 0.35, 0.4, 0.35, 0.2);
+        org.bukkit.Particle.DustOptions glow = new org.bukkit.Particle.DustOptions(
+                org.bukkit.Color.fromRGB(255, 65, 65), 1.3f);
+        affectedBlock.getWorld().spawnParticle(
+                Particle.DUST, center, 8, 0.25, 0.35, 0.25, 0, glow);
     }
 
     public void drawOutline(Player viewer) {
@@ -416,8 +447,6 @@ public class ReinforcedBlock {
         // Green for allies, Red for enemies
         org.bukkit.Particle.DustOptions dust = new org.bukkit.Particle.DustOptions(
                 isAlly ? org.bukkit.Color.LIME : org.bukkit.Color.RED, 1.5f);
-        
-        // Draw the square at the player's current eye-level so they can actually see it
         double y = viewer.getLocation().getY() + 1; 
         double cx = this.blockLocation.getBlockX() + 0.5;
         double cz = this.blockLocation.getBlockZ() + 0.5;
@@ -436,6 +465,11 @@ public class ReinforcedBlock {
     // --- GETTERS AND SETTERS ---
     public int getBreaksLeft() { return breaksLeft; }
     public int getPendingHP() { return pendingHP; }
+    public int getPendingMaterialCount() {
+        if (pendingMaterialCount > 0 || pendingHP <= 0) return pendingMaterialCount;
+        int breaksPerReinforce = materialUsed.getBreaksPerReinforce();
+        return breaksPerReinforce > 0 ? 1 + (pendingHP - 1) / breaksPerReinforce : 0;
+    }
     public ReinforceMaterial getMaterialUsed() { return materialUsed; }
     public Location getLocation() { return blockLocation; }
     public Hologram getHologram() { return hologram; }
@@ -470,5 +504,6 @@ public class ReinforcedBlock {
     public boolean isDecaying() { return isDecaying; }
     public boolean hasRepairPenalty() { return hasRepairPenalty; }
     public void setPendingHP(int pendingHP) { this.pendingHP = pendingHP; }
+    public void setPendingMaterialCount(int count) { this.pendingMaterialCount = Math.max(0, count); }
     public void setHasRepairPenalty(boolean hasRepairPenalty) { this.hasRepairPenalty = hasRepairPenalty; }
 }

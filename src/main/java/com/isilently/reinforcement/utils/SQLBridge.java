@@ -42,8 +42,6 @@ public class SQLBridge {
             File dbFile = new File(dataFolder, "reinforcements.db");
             String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
             con = DriverManager.getConnection(url);
-            
-            // Enable foreign keys for cascade deletes
             try (Statement st = con.createStatement()) {
                 st.execute("PRAGMA foreign_keys = ON;");
             }
@@ -81,6 +79,7 @@ public class SQLBridge {
                     "ShowGroup BOOLEAN NOT NULL DEFAULT 0, " +
                     "ShowPercentage BOOLEAN NOT NULL DEFAULT 0, " +
                     "ShowMaximumHP BOOLEAN NOT NULL DEFAULT 0, " +
+                    "ShowReinforcementMaterial BOOLEAN NOT NULL DEFAULT 1, " +
                     "FilterByHeldTier BOOLEAN NOT NULL DEFAULT 0, " +
                     "GroupFilterID INTEGER NOT NULL DEFAULT 0" +
                     ");");
@@ -112,6 +111,7 @@ public class SQLBridge {
                     "OwnerUUID TEXT NOT NULL, " +
                     "CurrentHP INTEGER NOT NULL, " +
                     "PendingHP INTEGER NOT NULL DEFAULT 0, " +
+                    "PendingMaterials INTEGER NOT NULL DEFAULT 0, " +
                     "MaturityTimestamp INTEGER NOT NULL DEFAULT 0, " +
                     "HasRepairPenalty BOOLEAN NOT NULL DEFAULT 0, " +
                     "DecayLastAppliedAt INTEGER NOT NULL DEFAULT 0, " +
@@ -127,10 +127,34 @@ public class SQLBridge {
         }
 
         ensureBlockColumn("IsLodestone", "BOOLEAN NOT NULL DEFAULT 0");
+        ensureBlockColumn("PendingMaterials", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("DecayLastAppliedAt", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("DecayGroupLastActive", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("ForcefieldUpkeepTimestamp", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("ForcefieldUpkeepRemainder", "REAL NOT NULL DEFAULT 0");
+        ensurePlayerSettingsMaterialColumn();
+    }
+
+    private void ensurePlayerSettingsMaterialColumn() {
+        try (Statement stmt = con.createStatement();
+             ResultSet columns = stmt.executeQuery("PRAGMA table_info(player_settings)")) {
+            while (columns.next()) {
+                if ("ShowReinforcementMaterial".equalsIgnoreCase(columns.getString("name"))) {
+                    return;
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to inspect player_settings schema.", e);
+            return;
+        }
+
+        try (Statement stmt = con.createStatement()) {
+            stmt.execute("ALTER TABLE player_settings ADD COLUMN "
+                    + "ShowReinforcementMaterial BOOLEAN NOT NULL DEFAULT 1");
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Failed to add ShowReinforcementMaterial to player_settings.", e);
+        }
     }
 
     private void ensureBlockColumn(String column, String definition) {
@@ -297,7 +321,8 @@ public class SQLBridge {
             return cached;
         }
 
-        String sql = "SELECT ShowGroup, ShowPercentage, ShowMaximumHP, FilterByHeldTier, GroupFilterID " +
+        String sql = "SELECT ShowGroup, ShowPercentage, ShowMaximumHP, ShowReinforcementMaterial, " +
+                "FilterByHeldTier, GroupFilterID " +
                 "FROM player_settings WHERE PlayerUUID = ?";
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, playerId.toString());
@@ -307,6 +332,7 @@ public class SQLBridge {
                                 rs.getBoolean("ShowGroup"),
                                 rs.getBoolean("ShowPercentage"),
                                 rs.getBoolean("ShowMaximumHP"),
+                                rs.getBoolean("ShowReinforcementMaterial"),
                                 rs.getBoolean("FilterByHeldTier"),
                                 rs.getLong("GroupFilterID"))
                         : PlayerSettings.defaults();
@@ -321,18 +347,22 @@ public class SQLBridge {
 
     public boolean savePlayerSettings(UUID playerId, PlayerSettings settings) {
         String sql = "INSERT INTO player_settings " +
-                "(PlayerUUID, ShowGroup, ShowPercentage, ShowMaximumHP, FilterByHeldTier, GroupFilterID) " +
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(PlayerUUID) DO UPDATE SET " +
+                "(PlayerUUID, ShowGroup, ShowPercentage, ShowMaximumHP, ShowReinforcementMaterial, " +
+                "FilterByHeldTier, GroupFilterID) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(PlayerUUID) DO UPDATE SET " +
                 "ShowGroup = excluded.ShowGroup, ShowPercentage = excluded.ShowPercentage, " +
-                "ShowMaximumHP = excluded.ShowMaximumHP, FilterByHeldTier = excluded.FilterByHeldTier, " +
+                "ShowMaximumHP = excluded.ShowMaximumHP, " +
+                "ShowReinforcementMaterial = excluded.ShowReinforcementMaterial, " +
+                "FilterByHeldTier = excluded.FilterByHeldTier, " +
                 "GroupFilterID = excluded.GroupFilterID";
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, playerId.toString());
             pstmt.setBoolean(2, settings.showGroup());
             pstmt.setBoolean(3, settings.showPercentage());
             pstmt.setBoolean(4, settings.showMaximumHp());
-            pstmt.setBoolean(5, settings.filterByHeldTier());
-            pstmt.setLong(6, settings.groupFilterId());
+            pstmt.setBoolean(5, settings.showReinforcementMaterial());
+            pstmt.setBoolean(6, settings.filterByHeldTier());
+            pstmt.setLong(7, settings.groupFilterId());
             pstmt.executeUpdate();
             playerSettingsCache.put(playerId, settings);
             return true;
@@ -469,7 +499,7 @@ public class SQLBridge {
             while (rs.next()) {
                 String name = rs.getString("GroupName");
                 UUID owner = UUID.fromString(rs.getString("OwnerUUID"));
-                Group group = GroupManager.createGroup(name, owner); // Assumes this registers it in memory
+                Group group = GroupManager.createGroup(name, owner);
                 
                 if (group != null) {
                     group.setId(getGroupId(name));
@@ -477,8 +507,6 @@ public class SQLBridge {
                     group.setPublicInteract(rs.getBoolean("PublicInteract"));
                     group.setPublicContainer(rs.getBoolean("PublicContainer"));
                     group.setPublicRedstone(rs.getBoolean("PublicRedstone"));
-                    
-                    // Load members
                     try (PreparedStatement memStmt = con.prepareStatement("SELECT * FROM group_members WHERE GroupName = ?")) {
                         memStmt.setString(1, name);
                         try (ResultSet mrs = memStmt.executeQuery()) {
@@ -518,10 +546,10 @@ public class SQLBridge {
 
     public void saveBlock(ReinforcedBlock block) {
         String sql = "INSERT OR REPLACE INTO reinforced_blocks " +
-                "(World, X, Y, Z, GroupName, MaterialType, OwnerUUID, CurrentHP, PendingHP, MaturityTimestamp, " +
+                "(World, X, Y, Z, GroupName, MaterialType, OwnerUUID, CurrentHP, PendingHP, PendingMaterials, MaturityTimestamp, " +
                 "HasRepairPenalty, DecayLastAppliedAt, DecayGroupLastActive, IsLodestone, "
                 + "ForcefieldUpkeepTimestamp, ForcefieldUpkeepRemainder) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, block.getLocation().getWorld().getName());
@@ -533,13 +561,14 @@ public class SQLBridge {
             pstmt.setString(7, block.getOwner().toString());
             pstmt.setInt(8, block.getBreaksLeft());
             pstmt.setInt(9, block.getPendingHP());
-            pstmt.setLong(10, block.getMaturationReadyTime());
-            pstmt.setBoolean(11, block.hasRepairPenalty());
-            pstmt.setLong(12, block.getDecayLastAppliedAt());
-            pstmt.setLong(13, block.getDecayGroupLastActive());
-            pstmt.setBoolean(14, block.isLodestone());
-            pstmt.setLong(15, block.getForcefieldUpkeepTimestamp());
-            pstmt.setDouble(16, block.getForcefieldUpkeepRemainder());
+            pstmt.setInt(10, block.getPendingMaterialCount());
+            pstmt.setLong(11, block.getMaturationReadyTime());
+            pstmt.setBoolean(12, block.hasRepairPenalty());
+            pstmt.setLong(13, block.getDecayLastAppliedAt());
+            pstmt.setLong(14, block.getDecayGroupLastActive());
+            pstmt.setBoolean(15, block.isLodestone());
+            pstmt.setLong(16, block.getForcefieldUpkeepTimestamp());
+            pstmt.setDouble(17, block.getForcefieldUpkeepRemainder());
             pstmt.executeUpdate();
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to save block at " + block.getLocation(), e);
@@ -619,6 +648,7 @@ public class SQLBridge {
                     rb.setGroupName(rs.getString("GroupName"));
                     rb.setMaturationReadyTime(rs.getLong("MaturityTimestamp"));
                     rb.setPendingHP(rs.getInt("PendingHP"));
+                    rb.setPendingMaterialCount(rs.getInt("PendingMaterials"));
                     rb.setHasRepairPenalty(rs.getBoolean("HasRepairPenalty"));
                     rb.setDecayState(
                             rs.getLong("DecayLastAppliedAt"), rs.getLong("DecayGroupLastActive"));

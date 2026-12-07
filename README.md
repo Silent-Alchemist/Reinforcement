@@ -11,11 +11,11 @@ This fork is maintained by **iSilently**. It builds on the original Reinforcemen
 ## Features
 
 - **Configurable reinforcement tiers:** Choose the material, HP added per use, maximum HP, and maturation time for each tier.
-- **Repair and maturation:** Reinforce existing blocks with the matching material. Added HP matures over time; the hologram shows its maturation status.
+- **Repair and maturation:** Reinforce existing blocks with the matching material. Block-material particles and smoke provide feedback; added HP matures over time, and the hologram shows its maturation status.
 - **Groups and permissions:** Organize reinforcements into groups, invite members, assign roles, and customize access to breaking, repairs, doors and switches, containers, and redstone controls.
-- **Personal holograms:** Inspect blocks with a stick or use proximity viewing. Each player can choose which details to display.
+- **Personal holograms:** Inspect blocks with a stick or use proximity viewing. Each player can choose which details to display; the material icon slides back into the block when its display ends.
 - **Automatic reinforcement:** Reinforce eligible blocks as you place them with `/ra`.
-- **Lodestone forcefields:** Reinforcing a Lodestone with Netherite creates a forcefield that protects its surrounding area from hostile building and interactions.
+- **Lodestone forcefields:** Reinforcing a Lodestone with Netherite creates a forcefield that protects its surrounding area from hostile building and interactions. Deflected actions produce a blue enchantment effect at the affected location.
 - **Persistent data:** Reinforcements, groups, and personal hologram settings are stored by the plugin.
 - **Server administration:** Search and inspect groups, manage reinforcement records, list forcefields, and clean up records left behind by external block edits.
 
@@ -75,13 +75,14 @@ By default, holograms show only the current HP value. Use `/rsettings` to indepe
 - The reinforcement group or owner label
 - HP percentage
 - Maximum HP
+- The reinforcement material icon (on by default)
 - Showing only reinforcements that use the material tier in your main hand while `/rv` is enabled
 
 Current HP is always shown when the block's HP is displayed. Settings are saved per player. Group filtering is also saved per player and can be set by group name or ID with `/rv showgroup <group>`.
 
 These display preferences apply to proximity viewing, stick inspection, and holograms shown when inspecting blocks that do not belong to you. Manual and automatic reinforcement feedback (`/re` and `/ra`) continues to show detailed HP information. Maturing blocks retain their maturation indicator.
 
-The `/rv` proximity scan currently checks a 5-block cube around the player and ray-traces up to 6 blocks for line of sight. This range is fixed in the current version and is not configurable.
+The `/rv` proximity scan ray-traces up to 8 blocks toward the block the player is looking at, then checks that block and its visible neighbors for reinforcements.
 
 ## Groups and permissions
 

@@ -67,12 +67,10 @@ public class GroupGUI {
                 meta.setOwningPlayer(onlinePlayer);
             } else if (com.isilently.reinforcement.Events.headTextureCache.containsKey(targetUUID)) {
                 try {
-                    // Use createPlayerProfile instead of createProfile
                     org.bukkit.profile.PlayerProfile profile = Bukkit.createPlayerProfile(targetUUID);
                     org.bukkit.profile.PlayerTextures textures = profile.getTextures();
                     textures.setSkin(new java.net.URL(com.isilently.reinforcement.Events.headTextureCache.get(targetUUID)));
                     profile.setTextures(textures);
-                    // Use setOwnerProfile instead of setPlayerProfile
                     meta.setOwnerProfile(profile);
                 } catch (Exception ignored) {
                     meta.setOwningPlayer(Bukkit.getOfflinePlayer(targetUUID)); 

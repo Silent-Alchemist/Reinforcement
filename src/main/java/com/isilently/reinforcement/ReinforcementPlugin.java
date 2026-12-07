@@ -27,8 +27,6 @@ import com.isilently.reinforcement.utils.SQLBridge;
 public class ReinforcementPlugin extends JavaPlugin {
 
     private final Map<String, PluginCommand> commandHandlers = new HashMap<>();
-    
-    // FIX: Declare the bridge so it's accessible across the whole plugin
     private SQLBridge sqlBridge;
 
     @Override
@@ -72,22 +70,14 @@ public class ReinforcementPlugin extends JavaPlugin {
             }
         }, upkeepPeriodTicks, upkeepPeriodTicks);
 
-        // Run the auto-loader for the other commands
         autoRegisterCommands();
-        
-        // NEW: Manually force /rgroup to register and log exactly what happens
         try {
             com.isilently.reinforcement.commands.RgroupCommand rgroupCmd = new com.isilently.reinforcement.commands.RgroupCommand();
-            
-            // 1. Add it to our custom handler map so onCommand() knows how to route it
             commandHandlers.put("rgroup", rgroupCmd); 
             
             org.bukkit.command.PluginCommand bukkitCmd = getCommand("rgroup");
             if (bukkitCmd != null) {
-                // 2. The main plugin class handles the execution routing
                 bukkitCmd.setExecutor(this); 
-                
-                // 3. The specific command class handles tab completion
                 bukkitCmd.setTabCompleter(rgroupCmd);
                 
                 getLogger().info("Successfully manual-registered /rgroup!");
@@ -105,19 +95,15 @@ public class ReinforcementPlugin extends JavaPlugin {
         if (sqlBridge != null) {
             getLogger().info("Saving all reinforcements to SQLite before shutdown...");
             
-            // 1. Force save all blocks in memory
             for (com.isilently.reinforcement.entity.ReinforcedBlock rb : com.isilently.reinforcement.entity.ReinforcedBlock.BlockList.values()) {
                 sqlBridge.saveBlock(rb);
             }
             
-            // 2. Force save all groups in memory
             for (com.isilently.reinforcement.entity.Group group : com.isilently.reinforcement.utils.GroupManager.getAllGroups()) {
                 sqlBridge.saveGroup(group);
             }
             
             com.isilently.reinforcement.entity.Hologram.destroyAll();
-
-            // 3. Cleanly close the database connection
             try {
                 if (sqlBridge.getConnection() != null && !sqlBridge.getConnection().isClosed()) {
                     sqlBridge.getConnection().close();
@@ -176,13 +162,11 @@ public class ReinforcementPlugin extends JavaPlugin {
                     ctor.setAccessible(true);
                     PluginCommand instance = ctor.newInstance();
                     commandHandlers.put(cmdName, instance);
-                    
-                    // NEW: Explicitly register the Executor and TabCompleter
                     org.bukkit.command.PluginCommand bukkitCommand = getCommand(cmdName);
                     if (bukkitCommand != null) {
-                        bukkitCommand.setExecutor(this); // The main class routes the execution
+                        bukkitCommand.setExecutor(this);
                         if (instance instanceof org.bukkit.command.TabCompleter) {
-                            bukkitCommand.setTabCompleter((org.bukkit.command.TabCompleter) instance); // The command class handles the auto-fill
+                            bukkitCommand.setTabCompleter((org.bukkit.command.TabCompleter) instance);
                         }
                     }
                     

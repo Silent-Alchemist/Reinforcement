@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 
 import com.isilently.reinforcement.Events;
 import com.isilently.reinforcement.ReinforcementPlugin;
@@ -21,7 +22,20 @@ public final class PlayerSettingsGUI {
     public static void open(Player player) {
         SQLBridge sqlBridge = plugin().getSqlBridge();
         PlayerSettings settings = sqlBridge.getPlayerSettings(player.getUniqueId());
-        Inventory inventory = Bukkit.createInventory(null, 27, TITLE);
+        Inventory inventory = Bukkit.createInventory(null, 36, TITLE);
+
+        ItemStack filler = GroupGUI.createItem(Material.GRAY_STAINED_GLASS_PANE, "§8 ");
+        for (int slot = 0; slot < 9; slot++) {
+            inventory.setItem(slot, filler);
+            inventory.setItem(slot + 27, filler);
+        }
+        for (int slot : new int[] {9, 11, 13, 15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35}) {
+            inventory.setItem(slot, filler);
+        }
+        inventory.setItem(4, GroupGUI.createItem(
+                Material.ITEM_FRAME, "§bHologram display", "§7Choose what appears above reinforced blocks."));
+        inventory.setItem(22, GroupGUI.createItem(
+                Material.COMPASS, "§bProximity view", "§7Choose which nearby reinforcements /rv shows."));
 
         inventory.setItem(10, GroupGUI.createItem(
                 settings.showGroup() ? Material.NAME_TAG : Material.PAPER,
@@ -36,6 +50,11 @@ public final class PlayerSettingsGUI {
                 toggleName("Maximum HP", settings.showMaximumHp()),
                 "§7Add the maximum HP value."));
         inventory.setItem(16, GroupGUI.createItem(
+                settings.showReinforcementMaterial() ? Material.IRON_INGOT : Material.BARRIER,
+                toggleName("Reinforcement material", settings.showReinforcementMaterial()),
+                "§7Show the reinforcement material beside",
+                "§7the hologram text."));
+        inventory.setItem(29, GroupGUI.createItem(
                 settings.filterByHeldTier() ? Material.EMERALD : Material.GRAY_DYE,
                 toggleName("Only held material tier", settings.filterByHeldTier()),
                 "§7When /rv is on, only show blocks reinforced",
@@ -44,7 +63,7 @@ public final class PlayerSettingsGUI {
         String filterName = settings.groupFilterId() == 0
                 ? "None"
                 : groupFilterLabel(settings.groupFilterId());
-        inventory.setItem(22, GroupGUI.createItem(
+        inventory.setItem(31, GroupGUI.createItem(
                 Material.BOOK,
                 "§eNearby group filter: §f" + filterName,
                 "§7Set with §e/rv showgroup <name | id>",
@@ -69,7 +88,9 @@ public final class PlayerSettingsGUI {
             case 10 -> updated = settings.withShowGroup(!settings.showGroup());
             case 12 -> updated = settings.withShowPercentage(!settings.showPercentage());
             case 14 -> updated = settings.withShowMaximumHp(!settings.showMaximumHp());
-            case 16 -> updated = settings.withFilterByHeldTier(!settings.filterByHeldTier());
+            case 16 -> updated = settings.withShowReinforcementMaterial(
+                    !settings.showReinforcementMaterial());
+            case 29 -> updated = settings.withFilterByHeldTier(!settings.filterByHeldTier());
             default -> {
                 return true;
             }
@@ -81,6 +102,10 @@ public final class PlayerSettingsGUI {
         }
 
         player.sendMessage("§aReinforcement settings updated.");
+        if (settings.showReinforcementMaterial() != updated.showReinforcementMaterial()) {
+            com.isilently.reinforcement.entity.Hologram.updateMaterialVisibility(
+                    player, updated.showReinforcementMaterial());
+        }
         if (com.isilently.reinforcement.commands.RvCommand.getToggledPlayers().contains(player.getUniqueId())) {
             Events.refreshRvForPlayer(player);
         }

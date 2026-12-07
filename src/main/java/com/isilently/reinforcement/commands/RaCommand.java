@@ -188,8 +188,9 @@ public class RaCommand implements PluginCommand {
         reinforced.setGroupName(mode.groupName());
         if (forcefieldLodestone) reinforced.setLodestone(true);
         long hpToApply = (long) mode.cap() * mode.material().getBreaksPerReinforce();
-        reinforced.reinforceBlock((int) Math.min(hpToApply, mode.material().getMaxAllowedBreaks()));
-        reinforced.displayNearestDetailed(player.getLocation(), player, true);
+        reinforced.reinforceBlock(
+                (int) Math.min(hpToApply, mode.material().getMaxAllowedBreaks()), mode.cap());
+        reinforced.displayNearestDetailed(player, true);
         if (countMaterial(player, mode.material().getMaterial()) < mode.cap()) {
             activePlayers.remove(playerId);
             player.sendMessage("§cYou ran out of " + mode.material().getMaterial().name()

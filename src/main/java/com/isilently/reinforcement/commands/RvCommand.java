@@ -4,14 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+
 import com.isilently.reinforcement.entity.Group;
 import com.isilently.reinforcement.utils.GroupManager;
 import com.isilently.reinforcement.utils.PlayerSettings;
-import com.isilently.reinforcement.utils.SQLBridge;
 
 @CommandInfo(command = "rv", permission = "")
 public class RvCommand implements PluginCommand, TabCompleter {
@@ -59,7 +60,6 @@ public class RvCommand implements PluginCommand, TabCompleter {
                     try {
                         group = GroupManager.getGroupById(Long.parseLong(args[1]));
                     } catch (NumberFormatException ignored) {
-                        // The argument was not a numeric group ID; the name lookup already failed.
                     }
                 }
                 if (group == null) {

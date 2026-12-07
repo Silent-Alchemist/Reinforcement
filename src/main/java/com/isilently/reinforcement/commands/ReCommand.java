@@ -10,8 +10,6 @@ import org.bukkit.entity.Player;
 
 @CommandInfo(command = "re", permission = "")
 public class ReCommand implements PluginCommand {
-
-    // Maps Player UUID to the group used by manual reinforcement mode.
     private static final Map<UUID, String> toggledPlayers = new HashMap<>();
 
     public static Map<UUID, String> getToggledPlayers() {
