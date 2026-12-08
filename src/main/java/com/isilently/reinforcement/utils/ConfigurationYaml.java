@@ -75,6 +75,10 @@ public class ConfigurationYaml {
             config.set("reinforcement_decay_percent_per_day", 10);
             saveDefaults = true;
         }
+        if (!config.contains("reinforcement_matured_refund_percent", true)) {
+            config.set("reinforcement_matured_refund_percent", 90);
+            saveDefaults = true;
+        }
         if (saveDefaults) {
             JavaPlugin.getPlugin(ReinforcementPlugin.class).saveConfig();
         }

@@ -42,6 +42,7 @@ public class ReinforcedBlock {
     private String groupName;
     private int pendingHP;
     private int pendingMaterialCount;
+    private int investedMaterialCount;
     private boolean hasRepairPenalty;
     private boolean isDecaying;
     private long decayLastAppliedAt;
@@ -64,6 +65,7 @@ public class ReinforcedBlock {
         this.isLodestone = false;
         this.groupName = "";
         this.pendingHP = 0;
+        this.investedMaterialCount = 0;
         this.hasRepairPenalty = false;
         this.isDecaying = false;
         this.maturationReadyTime = System.currentTimeMillis() + (materialUsed.getMaturationTimeMinutes() * 60000L);
@@ -349,6 +351,33 @@ public class ReinforcedBlock {
         org.bukkit.plugin.java.JavaPlugin.getPlugin(com.isilently.reinforcement.ReinforcementPlugin.class).getSqlBridge().removeBlock(destroyedLocation);
     }
 
+    public void dropMaturedRefund() {
+        processMaturation();
+        if (!isMatured() || destroyed || blockLocation == null || blockLocation.getWorld() == null
+                || investedMaterialCount <= 0) {
+            return;
+        }
+
+        int maxHP = materialUsed.getMaxAllowedBreaks();
+        if (maxHP <= 0) return;
+
+        int refundPercent = Math.max(0, Math.min(100,
+                ConfigurationYaml.getInt("reinforcement_matured_refund_percent", 90)));
+        double expectedRefund = investedMaterialCount * (refundPercent / 100.0)
+                * Math.max(0, Math.min(1, (double) breaksLeft / maxHP));
+        int refundCount = (int) Math.floor(expectedRefund);
+        if (Utils.random.nextDouble() < expectedRefund - refundCount) {
+            refundCount++;
+        }
+        refundCount = Math.min(refundCount, investedMaterialCount);
+
+        if (refundCount > 0) {
+            blockLocation.getWorld().dropItemNaturally(
+                    blockLocation, new org.bukkit.inventory.ItemStack(
+                            materialUsed.getMaterial(), refundCount));
+        }
+    }
+
     public void setBreaksLeft(int breaks) {
         breaksLeft = breaks;
         if (breaksLeft <= 0) {
@@ -369,6 +398,7 @@ public class ReinforcedBlock {
             this.pendingHP = Math.min(this.pendingHP + amountToReinforce, max - this.breaksLeft);
         }
         this.pendingMaterialCount = previousPendingMaterialCount + Math.max(0, materialsConsumed);
+        this.investedMaterialCount += Math.max(0, materialsConsumed);
 
         blockLocation.getWorld().playSound(blockLocation, Sound.BLOCK_GLASS_PLACE, 0.8f, 2);
         Location particleLocation = blockLocation.clone().add(0.5, 0.5, 0.5);
@@ -505,6 +535,14 @@ public class ReinforcedBlock {
     // --- GETTERS AND SETTERS ---
     public int getBreaksLeft() { return breaksLeft; }
     public int getPendingHP() { return pendingHP; }
+    public int getInvestedMaterialCount() { return investedMaterialCount; }
+    public int estimateInvestedMaterialCount() {
+        int breaksPerReinforce = materialUsed.getBreaksPerReinforce();
+        if (breaksPerReinforce <= 0) return getPendingMaterialCount();
+        int currentAndPendingHP = Math.max(0, breaksLeft) + Math.max(0, pendingHP);
+        int hpBasedCount = (currentAndPendingHP + breaksPerReinforce - 1) / breaksPerReinforce;
+        return Math.max(hpBasedCount, getPendingMaterialCount());
+    }
     public int getPendingMaterialCount() {
         if (pendingMaterialCount > 0 || pendingHP <= 0) return pendingMaterialCount;
         int breaksPerReinforce = materialUsed.getBreaksPerReinforce();
@@ -545,5 +583,8 @@ public class ReinforcedBlock {
     public boolean hasRepairPenalty() { return hasRepairPenalty; }
     public void setPendingHP(int pendingHP) { this.pendingHP = pendingHP; }
     public void setPendingMaterialCount(int count) { this.pendingMaterialCount = Math.max(0, count); }
+    public void setInvestedMaterialCount(int count) {
+        this.investedMaterialCount = count >= 0 ? count : estimateInvestedMaterialCount();
+    }
     public void setHasRepairPenalty(boolean hasRepairPenalty) { this.hasRepairPenalty = hasRepairPenalty; }
 }

@@ -135,6 +135,12 @@ reinforcement_blocks:
 
 `reinforcement_not_reinforceable` lists block-name fragments that cannot be reinforced.
 
+### Reinforcement refunds
+
+Materials used by a reinforcement that is still maturing are fully refunded if it is destroyed before maturation completes. This covers the pending reinforcement only; materials from earlier, matured reinforcement are not included. Once matured, owner/group bypass refunds are based on the number of materials invested, scaled by the block's remaining HP and `reinforcement_matured_refund_percent`. The fractional result is rounded randomly, so a fully healthy block returns close to the configured percentage, while damage or decay lowers the refund. The default is 90%. Normal depletion by another player does not return matured reinforcement materials, and administrator cleanup does not refund materials.
+
+The former `reinforcement_block_drop_chance` setting is obsolete; use `reinforcement_matured_refund_percent` instead.
+
 ### Block eligibility safeguards
 
 The plugin applies additional hard-coded eligibility rules that cannot be overridden through `reinforcement_not_reinforceable`:
@@ -155,6 +161,7 @@ The plugin applies additional hard-coded eligibility rules that cannot be overri
 | `reinforcement_blocks_can_burn` | `false` | Controls whether fire can spread to reinforced blocks and damage them. |
 | `reinforcement_decay_grace_days` | `30` | Group inactivity grace period before daily HP loss starts; `0` removes the grace period. |
 | `reinforcement_decay_percent_per_day` | `10` | Percentage of remaining HP lost per full day after the grace period; set to `0` to disable inactivity decay. |
+| `reinforcement_matured_refund_percent` | `90` | Base percentage of invested materials returned when an owner/group member bypasses a matured reinforcement; remaining HP scales the refund. |
 | `reinforcement_forcefield_block` | `LODESTONE` | Block type that can register as a forcefield. |
 | `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |
 | `reinforcement_forcefield_radius` | `50` | Horizontal protection radius in blocks; values are clamped to `1`-`256`. |

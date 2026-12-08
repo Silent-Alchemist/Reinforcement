@@ -112,6 +112,7 @@ public class SQLBridge {
                     "CurrentHP INTEGER NOT NULL, " +
                     "PendingHP INTEGER NOT NULL DEFAULT 0, " +
                     "PendingMaterials INTEGER NOT NULL DEFAULT 0, " +
+                    "InvestedMaterials INTEGER NOT NULL DEFAULT -1, " +
                     "MaturityTimestamp INTEGER NOT NULL DEFAULT 0, " +
                     "HasRepairPenalty BOOLEAN NOT NULL DEFAULT 0, " +
                     "DecayLastAppliedAt INTEGER NOT NULL DEFAULT 0, " +
@@ -128,6 +129,7 @@ public class SQLBridge {
 
         ensureBlockColumn("IsLodestone", "BOOLEAN NOT NULL DEFAULT 0");
         ensureBlockColumn("PendingMaterials", "INTEGER NOT NULL DEFAULT 0");
+        ensureBlockColumn("InvestedMaterials", "INTEGER NOT NULL DEFAULT -1");
         ensureBlockColumn("DecayLastAppliedAt", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("DecayGroupLastActive", "INTEGER NOT NULL DEFAULT 0");
         ensureBlockColumn("ForcefieldUpkeepTimestamp", "INTEGER NOT NULL DEFAULT 0");
@@ -546,10 +548,10 @@ public class SQLBridge {
 
     public void saveBlock(ReinforcedBlock block) {
         String sql = "INSERT OR REPLACE INTO reinforced_blocks " +
-                "(World, X, Y, Z, GroupName, MaterialType, OwnerUUID, CurrentHP, PendingHP, PendingMaterials, MaturityTimestamp, " +
+                "(World, X, Y, Z, GroupName, MaterialType, OwnerUUID, CurrentHP, PendingHP, PendingMaterials, InvestedMaterials, MaturityTimestamp, " +
                 "HasRepairPenalty, DecayLastAppliedAt, DecayGroupLastActive, IsLodestone, "
                 + "ForcefieldUpkeepTimestamp, ForcefieldUpkeepRemainder) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (PreparedStatement pstmt = con.prepareStatement(sql)) {
             pstmt.setString(1, block.getLocation().getWorld().getName());
@@ -562,13 +564,14 @@ public class SQLBridge {
             pstmt.setInt(8, block.getBreaksLeft());
             pstmt.setInt(9, block.getPendingHP());
             pstmt.setInt(10, block.getPendingMaterialCount());
-            pstmt.setLong(11, block.getMaturationReadyTime());
-            pstmt.setBoolean(12, block.hasRepairPenalty());
-            pstmt.setLong(13, block.getDecayLastAppliedAt());
-            pstmt.setLong(14, block.getDecayGroupLastActive());
-            pstmt.setBoolean(15, block.isLodestone());
-            pstmt.setLong(16, block.getForcefieldUpkeepTimestamp());
-            pstmt.setDouble(17, block.getForcefieldUpkeepRemainder());
+            pstmt.setInt(11, block.getInvestedMaterialCount());
+            pstmt.setLong(12, block.getMaturationReadyTime());
+            pstmt.setBoolean(13, block.hasRepairPenalty());
+            pstmt.setLong(14, block.getDecayLastAppliedAt());
+            pstmt.setLong(15, block.getDecayGroupLastActive());
+            pstmt.setBoolean(16, block.isLodestone());
+            pstmt.setLong(17, block.getForcefieldUpkeepTimestamp());
+            pstmt.setDouble(18, block.getForcefieldUpkeepRemainder());
             pstmt.executeUpdate();
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to save block at " + block.getLocation(), e);
@@ -614,6 +617,7 @@ public class SQLBridge {
         int loaded = 0;
         List<ReinforcedBlock> restoredBlocks = new ArrayList<>();
         List<ReinforcedBlock> blocksNeedingUpkeepSave = new ArrayList<>();
+        List<ReinforcedBlock> blocksNeedingInvestmentCountSave = new ArrayList<>();
         List<Location> legacyDoorLocationsToRemove = new ArrayList<>();
         List<ReinforcedBlock> legacyDoorBlocksToSave = new ArrayList<>();
         
@@ -649,6 +653,13 @@ public class SQLBridge {
                     rb.setMaturationReadyTime(rs.getLong("MaturityTimestamp"));
                     rb.setPendingHP(rs.getInt("PendingHP"));
                     rb.setPendingMaterialCount(rs.getInt("PendingMaterials"));
+                    int investedMaterials = rs.getInt("InvestedMaterials");
+                    if (investedMaterials < 0) {
+                        rb.setInvestedMaterialCount(-1);
+                        blocksNeedingInvestmentCountSave.add(rb);
+                    } else {
+                        rb.setInvestedMaterialCount(investedMaterials);
+                    }
                     rb.setHasRepairPenalty(rs.getBoolean("HasRepairPenalty"));
                     rb.setDecayState(
                             rs.getLong("DecayLastAppliedAt"), rs.getLong("DecayGroupLastActive"));
@@ -692,6 +703,9 @@ public class SQLBridge {
             saveBlock(block);
         }
         for (ReinforcedBlock block : blocksNeedingUpkeepSave) {
+            saveBlock(block);
+        }
+        for (ReinforcedBlock block : blocksNeedingInvestmentCountSave) {
             saveBlock(block);
         }
         for (ReinforcedBlock block : restoredBlocks) {

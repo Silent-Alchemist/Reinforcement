@@ -640,25 +640,7 @@ public class Events implements Listener {
                     && block.getOwner().equals(player.getUniqueId());
             if (groupBypass || ownerBypass) {
                 
-                int current = block.getBreaksLeft();
-                int max = block.getMaterialUsed().getMaxAllowedBreaks();
-                double hpPercent = (double) current / max;
-                Material mat = block.getMaterialUsed().getMaterial();
-                
-                if (block.isDecaying()) {
-                } else if (hpPercent >= 1.0) {
-                    event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
-                    if (Utils.random.nextBoolean()) {
-                        event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
-                    }
-                } else if (hpPercent >= 0.50) {
-                    event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
-                } else if (hpPercent >= 0.25) {
-                    double chance = ((hpPercent - 0.25) / 0.24); 
-                    if (Utils.random.nextDouble() <= chance) {
-                        event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), new ItemStack(mat, 1));
-                    }
-                }
+                block.dropMaturedRefund();
                 
                 block.damageBlock(player.getEyeLocation(), player, 2147483647);
             } 

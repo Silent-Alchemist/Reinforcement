@@ -17,7 +17,7 @@ reinforcement_blocks: # What block(s) are used to reinforce, how many HP do they
   - [DIAMOND, 250, 1000, 180]
   - [NETHERITE_INGOT, 500, 2000, 240]
 
-reinforcement_block_drop_chance: 40 # Chance of dropping [reinforcement_block] when a reinforced block is destroyed (in percent)
+reinforcement_matured_refund_percent: 90 # Base percentage of invested materials refunded on an authorized bypass of a matured reinforcement; remaining HP scales the refund
 reinforcement_damage_on_break_only: false # If false, we will damage the tool everytime the block is damaged. If true, it will only count towards one durability point when the item is actually broken.
 
 # Note: Gravity blocks (sand, gravel, anvils, concrete powder), pistons, slime, and honey blocks are always blocked in code for stability.
