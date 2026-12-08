@@ -19,6 +19,8 @@ reinforcement_blocks: # What block(s) are used to reinforce, how many HP do they
 
 reinforcement_block_drop_chance: 40 # Chance of dropping [reinforcement_block] when a reinforced block is destroyed (in percent)
 reinforcement_damage_on_break_only: false # If false, we will damage the tool everytime the block is damaged. If true, it will only count towards one durability point when the item is actually broken.
+
+# Note: Gravity blocks (sand, gravel, anvils, concrete powder), pistons, slime, and honey blocks are always blocked in code for stability.
 reinforcement_not_reinforceable: # List what blocks CANNOT be reinforced. Refer to: https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/Material.html
   - BEDROCK
   - ENDER_PORTAL_FRAME
@@ -39,8 +41,14 @@ reinforcement_not_reinforceable: # List what blocks CANNOT be reinforced. Refer 
   - BRAIN_CORAL
   - CHORUS_FLOWER
   - COMMAND_BLOCK 
+  - PISTON
+  - STICKY_PISTON
   - MOVING_PISTON
   - PISTON_HEAD
+  - SLIME_BLOCK
+  - HONEY_BLOCK
+  - DISPENSER
+  - DROPPER
   - TNT
   - FIRE
   - SNOW

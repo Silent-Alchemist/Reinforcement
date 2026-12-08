@@ -16,6 +16,8 @@ This fork is maintained by **iSilently**. It builds on the original Reinforcemen
 - **Personal holograms:** Inspect blocks with a stick or use proximity viewing. Each player can choose which details to display; the material icon slides back into the block when its display ends.
 - **Automatic reinforcement:** Reinforce eligible blocks as you place them with `/ra`.
 - **Lodestone forcefields:** Reinforcing a Lodestone with Netherite creates a forcefield that protects its surrounding area from hostile building and interactions. Deflected actions produce a blue enchantment effect at the affected location.
+- **Protected movement and automation:** Reinforced blocks cannot be moved by pistons, gravity, or entity changes. Reinforced containers and hoppers exchange items only with containers reinforced into the same group; hopper minecarts cannot siphon reinforced containers. Reinforcing either half of a double chest protects both halves.
+- **Safe redstone defaults:** Pistons, sticky pistons, slime blocks, honey blocks, TNT, dispensers, and droppers cannot be reinforced by default. Gravity blocks such as sand, gravel, anvils, and concrete powder are also blocked in code so they cannot detach from their reinforcement coordinate.
 - **Persistent data:** Reinforcements, groups, and personal hologram settings are stored by the plugin.
 - **Server administration:** Search and inspect groups, manage reinforcement records, list forcefields, and clean up records left behind by external block edits.
 
@@ -132,6 +134,17 @@ reinforcement_blocks:
 ```
 
 `reinforcement_not_reinforceable` lists block-name fragments that cannot be reinforced.
+
+### Block eligibility safeguards
+
+The plugin applies additional hard-coded eligibility rules that cannot be overridden through `reinforcement_not_reinforceable`:
+
+- Gravity blocks are not reinforceable, including sand, gravel, anvils, and concrete powder. Their `Material#hasGravity()` status is checked in the Java implementation.
+- Pistons, sticky pistons, moving pistons, piston heads, slime blocks, honey blocks, dispensers, droppers, and TNT are not reinforceable.
+- Reinforced blocks are protected from piston movement and falling-block/physics changes.
+- Reinforced containers and hoppers are allowed to transfer items only when both are reinforced to the same owner or group. If both sides are unreinforced, vanilla behavior applies. Hopper minecarts cannot extract from or insert into reinforced containers.
+- Reinforcing either half of a double chest protects both halves. Players without container permission cannot attach another chest to a reinforced chest.
+- Redstone blocks are allowed by the default configuration.
 
 ### Other settings
 

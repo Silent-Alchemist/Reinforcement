@@ -11,7 +11,9 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Enderman;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -20,16 +22,21 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.BoundingBox;
 
 import com.isilently.reinforcement.commands.RaCommand;
 import com.isilently.reinforcement.commands.ReCommand;
@@ -250,8 +257,7 @@ public class Events implements Listener {
         }
 
         String materialName = event.getClickedBlock().getType().toString();
-        if (!getReinforceable(materialName)) return;
-        if (block.getType().hasGravity() || materialName.contains("PISTON") || materialName.contains("SLIME") || materialName.contains("HONEY")) {
+        if (!isBlockReinforceable(block.getType())) {
             player.sendMessage("§cThis block type cannot be reinforced.");
             return;
         }
@@ -325,11 +331,35 @@ public class Events implements Listener {
     }
     
     public static boolean getReinforceable(String materialName) {
+        try {
+            Material material = Material.valueOf(materialName);
+            if (isHardProtectedMaterial(material)) return false;
+        } catch (IllegalArgumentException ignored) {
+        }
         for (Object entry : ConfigurationYaml.getList("reinforcement_not_reinforceable")) {
             if (entry instanceof String value && materialName.contains(value) && !materialName.contains("BLOCK"))
                 return false;
         }
         return true;
+    }
+
+    public static boolean isBlockReinforceable(Material material) {
+        if (material == null) return false;
+        if (material.hasGravity()) return false;
+        if (isHardProtectedMaterial(material)) return false;
+        return getReinforceable(material.name());
+    }
+
+    private static boolean isHardProtectedMaterial(Material material) {
+        String name = material.name();
+        return name.contains("PISTON")
+                || name.equals("MOVING_PISTON")
+                || name.equals("PISTON_HEAD")
+                || name.equals("SLIME_BLOCK")
+                || name.equals("HONEY_BLOCK")
+                || name.equals("DISPENSER")
+                || name.equals("DROPPER")
+                || name.equals("TNT");
     }
 
     public static ReinforceMaterial canReinforceWithMaterial(Material material) {
@@ -479,21 +509,6 @@ public class Events implements Listener {
                         ReinforcedBlock reinforced = ReinforcedBlock.getAtLocation(candidate.getLocation());
                         if (reinforced == null) continue;
 
-                        Location candidateCenter = candidate.getLocation().add(0.5, 0.5, 0.5);
-                        org.bukkit.util.Vector ray = candidateCenter.toVector().subtract(eyeLocation.toVector());
-                        double distance = ray.length();
-                        if (distance == 0 || distance > RV_VIEW_DISTANCE) continue;
-                        org.bukkit.util.RayTraceResult visibility = player.getWorld().rayTraceBlocks(
-                                eyeLocation,
-                                ray.normalize(),
-                                distance,
-                                org.bukkit.FluidCollisionMode.NEVER,
-                                true);
-                        if (visibility == null || visibility.getHitBlock() == null
-                                || !visibility.getHitBlock().equals(candidate)) {
-                            continue;
-                        }
-
                         if (settings.filterByHeldTier()
                                 && (heldTier == null
                                         || reinforced.getMaterialUsed().getMaterial() != heldTier.getMaterial())) {
@@ -506,6 +521,8 @@ public class Events implements Listener {
                                 continue;
                             }
                         }
+                        if (!isBlockVisibleFrom(eyeLocation, candidate)) continue;
+
                         reinforced.displayNearest(player, false);
                         currentlyVisible.add(reinforced);
                     }
@@ -522,6 +539,61 @@ public class Events implements Listener {
                 }
             }
         }
+    }
+
+    private static boolean isBlockVisibleFrom(Location eyeLocation, Block candidate) {
+        BoundingBox bounds = candidate.getBoundingBox();
+        double[] min = { bounds.getMinX(), bounds.getMinY(), bounds.getMinZ() };
+        double[] max = { bounds.getMaxX(), bounds.getMaxY(), bounds.getMaxZ() };
+        double[] center = {
+                (min[0] + max[0]) / 2,
+                (min[1] + max[1]) / 2,
+                (min[2] + max[2]) / 2
+        };
+        double[] eyeOffset = {
+                eyeLocation.getX() - center[0],
+                eyeLocation.getY() - center[1],
+                eyeLocation.getZ() - center[2]
+        };
+        int dominantAxis = Math.abs(eyeOffset[0]) >= Math.abs(eyeOffset[1])
+                && Math.abs(eyeOffset[0]) >= Math.abs(eyeOffset[2])
+                        ? 0
+                        : Math.abs(eyeOffset[1]) >= Math.abs(eyeOffset[2]) ? 1 : 2;
+        int[] axes = { dominantAxis, (dominantAxis + 1) % 3, (dominantAxis + 2) % 3 };
+        double[] fractions = { 0.25, 0.75 };
+        for (int axis : axes) {
+            double[] sample = center.clone();
+            sample[axis] = eyeOffset[axis] < 0 ? min[axis] + 0.001 : max[axis] - 0.001;
+            if (rayHitsCandidate(eyeLocation, candidate, sample[0], sample[1], sample[2])) return true;
+
+            int firstOtherAxis = (axis + 1) % 3;
+            int secondOtherAxis = (axis + 2) % 3;
+            for (double firstFraction : fractions) {
+                for (double secondFraction : fractions) {
+                    sample[firstOtherAxis] = min[firstOtherAxis]
+                            + (max[firstOtherAxis] - min[firstOtherAxis]) * firstFraction;
+                    sample[secondOtherAxis] = min[secondOtherAxis]
+                            + (max[secondOtherAxis] - min[secondOtherAxis]) * secondFraction;
+                    if (rayHitsCandidate(eyeLocation, candidate, sample[0], sample[1], sample[2])) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean rayHitsCandidate(Location eyeLocation, Block candidate, double x, double y, double z) {
+        Location sample = new Location(eyeLocation.getWorld(), x, y, z);
+        org.bukkit.util.Vector ray = sample.toVector().subtract(eyeLocation.toVector());
+        double distance = ray.length();
+        if (distance == 0 || distance > RV_VIEW_DISTANCE) return false;
+
+        org.bukkit.util.RayTraceResult visibility = eyeLocation.getWorld().rayTraceBlocks(
+                eyeLocation,
+                ray.normalize(),
+                distance + 0.001,
+                org.bukkit.FluidCollisionMode.NEVER,
+                true);
+        return visibility != null && candidate.equals(visibility.getHitBlock());
     }
 
     public static void hideRvForPlayer(Player player, boolean delayed) {
@@ -691,9 +763,14 @@ public class Events implements Listener {
 
     @EventHandler(ignoreCancelled = true, priority = org.bukkit.event.EventPriority.HIGHEST)
     public static void onEndermanBlockChange(EntityChangeBlockEvent event) {
+        Location changedLocation = event.getBlock().getLocation();
+        if (event.getEntity() instanceof FallingBlock
+                && ReinforcedBlock.getAtLocation(changedLocation) != null) {
+            event.setCancelled(true);
+            return;
+        }
         if (!(event.getEntity() instanceof Enderman)) return;
 
-        Location changedLocation = event.getBlock().getLocation();
         if (event.getTo().isAir()) {
             if (ReinforcedBlock.getAtLocation(changedLocation) != null) {
                 event.setCancelled(true);
@@ -766,6 +843,24 @@ public class Events implements Listener {
     @EventHandler(ignoreCancelled = true)
     public static void onBlockPlace(org.bukkit.event.block.BlockPlaceEvent event) {
         Player player = event.getPlayer();
+        Block placed = event.getBlockPlaced();
+        if (placed.getType() == Material.CHEST || placed.getType() == Material.TRAPPED_CHEST) {
+            for (BlockFace face : new BlockFace[] {
+                    BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
+            }) {
+                Block adjacent = placed.getRelative(face);
+                ReinforcedBlock reinforced = ReinforcedBlock.getAtLocation(adjacent.getLocation());
+                if (reinforced != null
+                        && (adjacent.getType() == Material.CHEST
+                                || adjacent.getType() == Material.TRAPPED_CHEST)
+                        && !reinforced.canAccess(player.getUniqueId(), "CONTAINER")) {
+                    event.setCancelled(true);
+                    player.sendMessage("§cYou cannot attach a chest to this reinforced container.");
+                    return;
+                }
+            }
+        }
+
         ReinforcedBlock lodestone = getProtectingLodestone(event.getBlock().getLocation(), player.getUniqueId());
         
         if (lodestone != null) {
@@ -798,22 +893,162 @@ public class Events implements Listener {
         }
     }
 
+    @EventHandler(ignoreCancelled = true, priority = org.bukkit.event.EventPriority.HIGHEST)
+    public static void onBlockPhysics(BlockPhysicsEvent event) {
+        if (ReinforcedBlock.getAtLocation(event.getBlock().getLocation()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = org.bukkit.event.EventPriority.HIGHEST)
+    public static void onInventoryMoveItem(InventoryMoveItemEvent event) {
+        List<Block> sourceBlocks = getInventoryBlocks(event.getSource());
+        List<Block> destinationBlocks = getInventoryBlocks(event.getDestination());
+
+        ReinforcedBlock source = getContainerReinforcement(sourceBlocks);
+        ReinforcedBlock destination = getContainerReinforcement(destinationBlocks);
+
+        boolean involvesHopperMinecart =
+                event.getSource().getHolder() instanceof org.bukkit.entity.minecart.HopperMinecart
+                || event.getDestination().getHolder() instanceof org.bukkit.entity.minecart.HopperMinecart;
+        if (involvesHopperMinecart) {
+            if (source != null || destination != null
+                    || hasNearbyReinforcedContainer(event.getSource())
+                    || hasNearbyReinforcedContainer(event.getDestination())) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        boolean sourceIsBlockHopper = isHopper(sourceBlocks);
+        boolean destinationIsBlockHopper = isHopper(destinationBlocks);
+
+        if (sourceIsBlockHopper || destinationIsBlockHopper) {
+            if (source == null && destination == null) return;
+            if (source != null && destination != null
+                    && sameReinforcementGroup(source, destination)) return;
+            event.setCancelled(true);
+            return;
+        }
+
+        // Applies the same rule to reinforced/non-reinforced containers generally.
+        if (source == null && destination == null) {
+            return;
+        }
+        if (source != null && destination != null) {
+            if (!sameReinforcementGroup(source, destination)) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+
+        event.setCancelled(true);
+    }
+
+    private static List<Block> getInventoryBlocks(Inventory inventory) {
+        List<Block> blocks = new java.util.ArrayList<>();
+        if (inventory == null) return blocks;
+
+        Object holder = inventory.getHolder();
+        if (holder instanceof BlockInventoryHolder blockHolder) {
+            blocks.add(blockHolder.getBlock());
+        } else if (holder instanceof org.bukkit.block.DoubleChest doubleChest) {
+            addInventoryHolderBlock(blocks, doubleChest.getLeftSide());
+            addInventoryHolderBlock(blocks, doubleChest.getRightSide());
+        }
+        return blocks;
+    }
+
+    private static void addInventoryHolderBlock(List<Block> blocks,
+                                                 org.bukkit.inventory.InventoryHolder holder) {
+        if (holder instanceof BlockInventoryHolder blockHolder) {
+            Block block = blockHolder.getBlock();
+            if (!blocks.contains(block)) blocks.add(block);
+        }
+    }
+
+    private static ReinforcedBlock getContainerReinforcement(List<Block> blocks) {
+        for (Block block : blocks) {
+            ReinforcedBlock reinforced = ReinforcedBlock.getAtLocation(block.getLocation());
+            if (reinforced != null) return reinforced;
+        }
+        return null;
+    }
+
+    private static boolean isHopper(List<Block> blocks) {
+        for (Block block : blocks) {
+            if (block.getType() == Material.HOPPER) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasNearbyReinforcedContainer(Inventory inventory) {
+        if (!(inventory.getHolder() instanceof org.bukkit.entity.Entity entity)) return false;
+        Block center = entity.getLocation().getBlock();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    Block candidate = center.getRelative(dx, dy, dz);
+                    if (candidate.getType() == Material.CHEST
+                            || candidate.getType() == Material.TRAPPED_CHEST
+                            || candidate.getType() == Material.HOPPER
+                            || candidate.getState() instanceof org.bukkit.inventory.InventoryHolder) {
+                        if (ReinforcedBlock.getAtLocation(candidate.getLocation()) != null) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean sameReinforcementGroup(ReinforcedBlock first, ReinforcedBlock second) {
+        if (first == null || second == null) return false;
+        String firstGroup = first.getGroupName();
+        String secondGroup = second.getGroupName();
+        if (firstGroup != null && !firstGroup.isBlank()
+                && secondGroup != null && !secondGroup.isBlank()) {
+            return firstGroup.equalsIgnoreCase(secondGroup);
+        }
+        if ((firstGroup == null || firstGroup.isBlank())
+                && (secondGroup == null || secondGroup.isBlank())) {
+            return first.getOwner().equals(second.getOwner());
+        }
+        return false;
+    }
+
     @EventHandler(ignoreCancelled = true)
     public static void onPistonExtend(BlockPistonExtendEvent event) {
-        if (!ForcefieldConfig.isEnabled()) return;
         Location from = event.getBlock().getLocation();
-        
+
+        for (Block block : event.getBlocks()) {
+            ReinforcedBlock moved = ReinforcedBlock.getAtLocation(block.getLocation());
+            if (moved != null) {
+                event.setCancelled(true);
+                return;
+            }
+            Location to = block.getRelative(event.getDirection()).getLocation();
+            if (ReinforcedBlock.getAtLocation(to) != null) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        if (ReinforcedBlock.getAtLocation(event.getBlock().getRelative(event.getDirection()).getLocation()) != null) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (!ForcefieldConfig.isEnabled()) return;
         for (Block block : event.getBlocks()) {
             Location to = block.getRelative(event.getDirection()).getLocation();
-            
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
-                if (rb.isLodestone() && rb.getLocation() != null) {
-                    boolean toInField = ForcefieldConfig.contains(rb.getLocation(), to);
-                    boolean fromInField = ForcefieldConfig.contains(rb.getLocation(), from);
-                    if (toInField && !fromInField) {
-                        event.setCancelled(true);
-                        return;
-                    }
+                if (rb.isLodestone() && rb.getLocation() != null
+                        && ForcefieldConfig.contains(rb.getLocation(), to)
+                        && !ForcefieldConfig.contains(rb.getLocation(), from)) {
+                    event.setCancelled(true);
+                    return;
                 }
             }
         }
@@ -821,12 +1056,18 @@ public class Events implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public static void onPistonRetract(BlockPistonRetractEvent event) {
-        if (!ForcefieldConfig.isEnabled()) return;
         Location from = event.getBlock().getLocation();
-        
+
+        for (Block block : event.getBlocks()) {
+            if (ReinforcedBlock.getAtLocation(block.getLocation()) != null) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        if (!ForcefieldConfig.isEnabled()) return;
         for (Block block : event.getBlocks()) {
             Location to = block.getLocation();
-            
             for (ReinforcedBlock rb : ReinforcedBlock.BlockList.values()) {
                 if (rb.isLodestone() && rb.getLocation() != null) {
                     boolean toInField = ForcefieldConfig.contains(rb.getLocation(), to);

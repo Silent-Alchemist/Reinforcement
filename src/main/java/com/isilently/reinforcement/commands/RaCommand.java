@@ -145,9 +145,7 @@ public class RaCommand implements PluginCommand {
         }
 
         Block block = location.getBlock();
-        if (block.getType() != placedType || !Events.getReinforceable(placedType.name())
-                || placedType.hasGravity() || placedType.name().contains("PISTON")
-                || placedType.name().contains("SLIME") || placedType.name().contains("HONEY")
+        if (block.getType() != placedType || !Events.isBlockReinforceable(placedType)
                 || ReinforcedBlock.getAtLocation(location) != null) {
             return;
         }

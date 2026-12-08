@@ -16,6 +16,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.type.Door;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
@@ -84,7 +85,22 @@ public class ReinforcedBlock {
 
     public static ReinforcedBlock getAtLocation(Location src) {
         Location canonicalLocation = getCanonicalLocation(src);
-        return canonicalLocation == null ? null : BlockList.get(canonicalLocation);
+        if (canonicalLocation == null) return null;
+        ReinforcedBlock reinforced = BlockList.get(canonicalLocation);
+        if (reinforced != null) return reinforced;
+
+        Block block = src == null ? null : src.getBlock();
+        if (block != null
+                && (block.getType() == Material.CHEST
+                        || block.getType() == Material.TRAPPED_CHEST)) {
+            for (BlockFace face : new BlockFace[] {
+                    BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
+            }) {
+                ReinforcedBlock adjacent = BlockList.get(block.getRelative(face).getLocation());
+                if (adjacent != null) return adjacent;
+            }
+        }
+        return null;
     }
 
     public static Location getCanonicalLocation(Location location) {
@@ -92,6 +108,30 @@ public class ReinforcedBlock {
         Block block = location.getBlock();
         if (block.getBlockData() instanceof Door door && door.getHalf() == Bisected.Half.TOP) {
             block = block.getRelative(BlockFace.DOWN);
+        }
+        if (block.getType() == Material.CHEST || block.getType() == Material.TRAPPED_CHEST) {
+            BlockFace[] horizontalFaces = {
+                    BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
+            };
+            Location canonical = block.getLocation().clone();
+            for (BlockFace face : horizontalFaces) {
+                Block adjacent = block.getRelative(face);
+                if (adjacent.getType() != block.getType()) continue;
+                if (!(adjacent.getBlockData() instanceof Chest adjacentChest)
+                        || !(block.getBlockData() instanceof Chest chest)
+                        || adjacentChest.getType() == org.bukkit.block.data.type.Chest.Type.SINGLE
+                        || chest.getType() == org.bukkit.block.data.type.Chest.Type.SINGLE
+                        || adjacentChest.getFacing() != chest.getFacing()) {
+                    continue;
+                }
+                Location adjacentLocation = adjacent.getLocation();
+                if (adjacentLocation.getBlockX() < canonical.getBlockX()
+                        || (adjacentLocation.getBlockX() == canonical.getBlockX()
+                                && adjacentLocation.getBlockZ() < canonical.getBlockZ())) {
+                    canonical = adjacentLocation.clone();
+                }
+            }
+            return canonical;
         }
         return block.getLocation();
     }
