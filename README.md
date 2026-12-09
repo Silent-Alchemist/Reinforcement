@@ -2,7 +2,7 @@
 
 # Reinforcement
 
-Reinforcement is a Paper plugin for adding configurable durability and access controls to blocks. Players can reinforce blocks with configured materials, organize them into groups, and protect areas with Lodestone forcefields.
+Reinforcement is a Paper plugin for adding configurable durability and access controls to blocks. Players can reinforce blocks with configured materials, organize them into groups, and protect areas with configurable forcefields.
 
 This fork is maintained by **iSilently**. It builds on the original Reinforcement project by [trevorzucker](https://github.com/trevorzucker/Reinforcement).
 
