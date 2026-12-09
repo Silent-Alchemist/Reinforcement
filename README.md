@@ -82,8 +82,6 @@ By default, holograms show only the current HP value. Use `/rsettings` to indepe
 - The reinforcement material icon (on by default)
 - Showing only reinforcements that use the material tier in your main hand while `/rv` is enabled
 
-![Personal hologram settings GUI (/rsettings)](media/rsettings-gui.png)
-
 ![Custom hologram view preview](media/rsettings-view.gif)
 
 Current HP is always shown when the block's HP is displayed. Settings are saved per player. Group filtering is also saved per player and can be set by group name or ID with `/rv showgroup <group>`.
