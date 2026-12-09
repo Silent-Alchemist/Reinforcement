@@ -1,3 +1,5 @@
+![Reinforcement Plugin](media/cover.jpeg)
+
 # Reinforcement
 
 Reinforcement is a Paper plugin for adding configurable durability and access controls to blocks. Players can reinforce blocks with configured materials, organize them into groups, and protect areas with Lodestone forcefields.
@@ -5,8 +7,6 @@ Reinforcement is a Paper plugin for adding configurable durability and access co
 This fork is maintained by **iSilently**. It builds on the original Reinforcement project by [trevorzucker](https://github.com/trevorzucker/Reinforcement).
 
 **Repository:** [Silent-Alchemist/Reinforcement](https://github.com/Silent-Alchemist/Reinforcement)
-
-> The old GIFs and demo video have been removed because they no longer represent this fork. Updated media will be added when available.
 
 ## Features
 
@@ -41,6 +41,8 @@ The plugin JAR is created in `target/`. Place it in the server's `plugins/` dire
 3. Left-click an eligible block to reinforce it. Left-click an already reinforced block with its matching material to add HP, if you have permission.
 4. To reinforce eligible blocks as you build, hold a configured material and run `/ra [group] [cap┃max]`. The cap is the maximum number of material units used per placed block; it defaults to one.
 5. Use `/rgroup` to manage groups and `/rsettings` to customize holograms.
+
+![Manual and automatic reinforcement with /re and /ra](media/re-ra-demo.gif)
 
 ## Player commands
 
@@ -80,11 +82,17 @@ By default, holograms show only the current HP value. Use `/rsettings` to indepe
 - The reinforcement material icon (on by default)
 - Showing only reinforcements that use the material tier in your main hand while `/rv` is enabled
 
+| Hologram Settings GUI (`/rsettings`) | Live Display Preview |
+| :---: | :---: |
+| ![Personal hologram settings GUI (/rsettings)](media/rsettings-gui.png) | ![Custom hologram view preview](media/rsettings-view.gif) |
+
 Current HP is always shown when the block's HP is displayed. Settings are saved per player. Group filtering is also saved per player and can be set by group name or ID with `/rv showgroup <group>`.
 
 These display preferences apply to proximity viewing, stick inspection, and holograms shown when inspecting blocks that do not belong to you. Manual and automatic reinforcement feedback (`/re` and `/ra`) continues to show detailed HP information. Maturing blocks retain their maturation indicator.
 
 The `/rv` proximity scan ray-traces up to 8 blocks toward the block the player is looking at, then checks that block and its visible neighbors for reinforcements.
+
+![Proximity hologram viewing with /rv](media/rv-holograms.gif)
 
 ## Groups and permissions
 
@@ -104,11 +112,15 @@ Permissions cover:
 
 Permissions can also be customized for **Everyone**, allowing a group to grant selected interactions to non-members. Group membership and reinforcement ownership persist across restarts.
 
+![Group manager GUI (/rgroup)](media/rgroup-gui.png)
+
 ## Lodestone forcefields
 
 A Lodestone reinforced with Netherite becomes a forcefield by default. The forcefield block, required reinforcement tier, horizontal radius, and minimum spacing are configurable; the selected tier must also be present in `reinforcement_blocks`. Set either the block or tier to an empty string to disable forcefields. The default radius is 50 blocks along each horizontal axis (X and Z). By default, forcefields cannot overlap but may be placed immediately beside each other. Forcefields can block hostile block breaking and placement, restricted interactions, liquids, entity-spawning items, and Ender Pearl or Chorus Fruit teleports. They also prevent pistons from moving blocks across the field boundary.
 
 Forcefield HP upkeep begins after maturation. By default, upkeep is processed every 6 hours and a full-health field decays to zero over 14 days. Both values are configurable; setting the days-to-zero value to `0` disables upkeep.
+
+![Lodestone forcefield deflecting hostile actions](media/forcefield-deflection.gif)
 
 ## Configuration
 
@@ -166,7 +178,7 @@ The plugin applies additional hard-coded eligibility rules that cannot be overri
 | `reinforcement_forcefield_material` | `NETHERITE_INGOT` | Configured reinforcement tier required for a forcefield. Either this or the block setting can be blank to disable forcefields. |
 | `reinforcement_forcefield_radius` | `50` | Horizontal protection radius in blocks; values are clamped to `1`-`256`. |
 | `reinforcement_forcefield_minimum_spacing` | `0` | Minimum empty-block gap between forcefield edges; values are clamped to `0`-`512`. `0` prevents overlap while allowing adjacent fields. |
-| `reinforcement_damage_on_break_only` | `false` | If enabled, tool durability is consumed only when the reinforced block is actually broken. |
+| `reinforcement_damage_on_break_only` | `true` | Tool durability is consumed only when the reinforced block is actually broken. |
 | `reinforcement_forcefield_upkeep_interval_hours` | `6` | How often forcefield upkeep is processed. |
 | `reinforcement_forcefield_upkeep_days_to_zero` | `14` | Number of days for a full-health forcefield to decay to zero. Set to `0` to disable upkeep. |
 
@@ -187,3 +199,5 @@ All commands below require the `reinforcement.admin` permission, which defaults 
 | `/radmin purgeair [radius]` | Find and remove orphaned reinforcement records in air. |
 | `/radmin confirm` / `/radmin cancel` | Confirm or cancel prompted administrative actions. |
 | `/reinforcement reload` | Reload the plugin. |
+
+![Administrator group management GUI (/radmin)](media/radmin-gui.png)

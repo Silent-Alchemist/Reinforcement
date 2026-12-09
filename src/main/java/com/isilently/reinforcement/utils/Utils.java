@@ -18,14 +18,6 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 public class Utils {
 
-    static final Material[] neighborBlacklist = new Material[] {
-        Material.WATER,
-        Material.LAVA,
-        Material.CAVE_AIR,
-        Material.AIR,
-        Material.FIRE,
-    };
-
     static final Vector[] neighborOffsets = new Vector[] {
         new Vector(1, 0, 0),
         new Vector(-1, 0, 0),
@@ -103,15 +95,11 @@ public class Utils {
         }
     }
 
-    public static boolean hasNeighbor(Block block, Vector offset) {
+    private static boolean isFaceOpen(Block block, Vector offset) {
         Location location = block.getLocation().clone();
         location.add(offset);
         Block neighbor = location.getBlock();
-        for(Material material : neighborBlacklist) {
-            if (material.equals(neighbor.getType()))
-                return false;
-        }
-        return true;
+        return neighbor.isPassable() || !neighbor.getType().isSolid();
     }
 
     public static float clamp(float val, float min, float max) {
@@ -119,22 +107,45 @@ public class Utils {
     }
 
     public static Vector getClosestBlockFaceToLocationVisible(Location loc, Location src) {
-        Location blockCenter = src.clone(); blockCenter.add(0.5f, 0.5f, 0.5f);
-        Vector closestFace = faceOffsets[0];
-        double closestDist = Double.MAX_VALUE;
-        for(int i = 0; i < 6; i++) {
-            Vector offset = neighborOffsets[i].clone();
-            if (hasNeighbor(src.getBlock(), offset)) {
-                continue;
+        return getClosestBlockFaceToLocationVisible(loc, src, null);
+    }
+
+    public static Vector getClosestBlockFaceToLocationVisible(Location loc, Location src, Vector preferredFace) {
+        Location blockCenter = src.clone().add(0.5, 0.5, 0.5);
+        Vector directionToViewer = loc.toVector().subtract(blockCenter.toVector());
+        Block block = src.getBlock();
+        if (preferredFace != null) {
+            double preferredScore = 0.999;
+            int preferredIndex = -1;
+            for (int i = 0; i < 6; i++) {
+                double facingScore = preferredFace.dot(neighborOffsets[i]);
+                if (facingScore > preferredScore) {
+                    preferredScore = facingScore;
+                    preferredIndex = i;
+                }
             }
-            Location face = blockCenter.clone(); face.add(faceOffsets[i]);
-            double dist = loc.distance(face);
-            if (dist < closestDist) {
-                closestDist = dist;
-                closestFace = faceOffsets[i];
+            if (preferredIndex >= 0 && isFaceOpen(block, neighborOffsets[preferredIndex])) {
+                return faceOffsets[preferredIndex].clone();
             }
         }
-        return closestFace;
+
+        int closestVisibleFace = -1;
+        int closestFace = 0;
+        double closestVisibleScore = Double.NEGATIVE_INFINITY;
+        double closestScore = Double.NEGATIVE_INFINITY;
+        for(int i = 0; i < 6; i++) {
+            double facingScore = directionToViewer.dot(neighborOffsets[i]);
+            if (facingScore > closestScore) {
+                closestScore = facingScore;
+                closestFace = i;
+            }
+
+            if (isFaceOpen(block, neighborOffsets[i]) && facingScore > closestVisibleScore) {
+                closestVisibleScore = facingScore;
+                closestVisibleFace = i;
+            }
+        }
+        return faceOffsets[closestVisibleFace >= 0 ? closestVisibleFace : closestFace].clone();
     }
 
     public static void sendMessage(Player p, String message) {

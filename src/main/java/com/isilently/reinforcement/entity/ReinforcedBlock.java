@@ -474,14 +474,18 @@ public class ReinforcedBlock {
     }
 
     public final void displayNearest(Player viewer, boolean hide) {
-        displayNearest(viewer, hide, false);
+        displayNearest(viewer, hide, false, null);
+    }
+
+    public final void displayNearest(Player viewer, boolean hide, Vector preferredFace) {
+        displayNearest(viewer, hide, false, preferredFace);
     }
 
     public final void displayNearestDetailed(Player viewer, boolean hide) {
-        displayNearest(viewer, hide, true);
+        displayNearest(viewer, hide, true, null);
     }
 
-    private void displayNearest(Player viewer, boolean hide, boolean detailed) {
+    private void displayNearest(Player viewer, boolean hide, boolean detailed, Vector preferredFace) {
         checkDecay();
         processMaturation();
 
@@ -491,7 +495,8 @@ public class ReinforcedBlock {
                 .getSqlBridge().getPlayerSettings(viewer.getUniqueId());
         hologram.showHologram(
                 viewer, settings.hologramFormat(detailed), settings.showReinforcementMaterial());
-        final Vector vec = Utils.getClosestBlockFaceToLocationVisible(viewer.getLocation(), getLocation());
+        final Vector vec = Utils.getClosestBlockFaceToLocationVisible(
+                viewer.getEyeLocation(), getLocation(), preferredFace);
         getHologram().setPositionRelative(vec, viewer);
         hologram.cancelHideDelayed(viewer);
         if (hide) hologram.hideHologramDelayed(viewer);

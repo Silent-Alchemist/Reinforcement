@@ -182,7 +182,8 @@ public class Events implements Listener {
             if (player.getInventory().getItemInMainHand().getType() == Material.STICK && reinforcedAtTarget != null) {
                 sendReinforcementInfo(player, reinforcedAtTarget);
                 boolean hasRvOn = RvCommand.getToggledPlayers().contains(player.getUniqueId());
-                reinforcedAtTarget.displayNearest(player, !hasRvOn);
+                reinforcedAtTarget.displayNearest(
+                        player, !hasRvOn, event.getBlockFace().getDirection());
                 
                 if (reinforcedAtTarget.isLodestone() && ForcefieldConfig.isEnabled()) {
                     reinforcedAtTarget.drawOutline(player);
